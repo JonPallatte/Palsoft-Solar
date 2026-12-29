@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<!--
+  Deye Solar - Remote access (read-only)
+
+  Hand-written, no build step - this is NOT part of the React app (App.jsx) at all. It's served
+  directly from the add-on's /remote route and talks only to the /api/remote/* endpoints, which
+  are the only ones reachable without ingress or the X-API-Key header (see server.cjs's
+  "Remote access" section for why). Keeping this as one small, dependency-free file keeps the
+  attack surface of "whatever a bare internet visitor can load" as small as possible - no bundler,
+  no third-party CDN scripts, nothing beyond what the browser already has built in.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Deye Solar - Remote</title>
+<link rel="icon" href="/icon-192.png" />
+<style>
+  :root {
+    --bg: #0B0E12; --panel: #171B20; --panelAlt: #1F252B;
+    --teal: #2DD4BF; --tealDark: #123B34; --tealTint: rgba(45,212,191,0.14);
+    --amber: #FFB020; --coral: #FF5D5D; --coralDark: #3A1818; --coralTint: rgba(255,93,93,0.14);
+    --textPrimary: #F3F5F6; --textSecondary: #8A94A0; --textFaint: #566070;
+    --border: #2A3038; --borderStrong: #3A4049;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--textPrimary);
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 24px 16px 48px;
+  }
+  .wrap { width: 100%; max-width: 420px; }
+  .brand { display: flex; align-items: center; gap: 10px; justify-content: center; margin-bottom: 22px; }
+  .brand img { height: 28px; }
+  .brand-text { font-size: 15px; font-weight: 700; }
+  .brand-sub { font-size: 11px; color: var(--textFaint); text-align: center; margin-top: -16px; margin-bottom: 22px; }
+  /* Palsoft maker credit - same inline SVG "P" mark + text used everywhere else in Deye Solar
+     (App.jsx), not an image import - see brand/BRAND.md. Kept separate from .brand/.brand-text
+     above, which name the add-on itself (Deye Solar), not its maker. */
+  .palsoft-credit { display: flex; align-items: center; justify-content: center; gap: 7px; opacity: 0.6; }
+  .palsoft-credit span { font-size: 11px; color: var(--textFaint); letter-spacing: 0.2px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 20px; margin-bottom: 14px;
+  }
+  label { display: block; font-size: 12px; color: var(--textSecondary); margin-bottom: 6px; }
+  input[type=text], input[type=password], input[type=tel] {
+    width: 100%; background: var(--panelAlt); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; color: var(--textPrimary); font-size: 15px; margin-bottom: 14px;
+    font-family: inherit;
+  }
+  input:focus { outline: none; border-color: var(--teal); }
+  button {
+    width: 100%; border: none; border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 700;
+    cursor: pointer; font-family: inherit; margin-bottom: 10px;
+  }
+  .btn-primary { background: var(--teal); color: #06201C; }
+  .btn-primary:disabled { opacity: 0.5; cursor: default; }
+  .btn-secondary { background: var(--panelAlt); color: var(--textPrimary); border: 1px solid var(--borderStrong); }
+  .btn-faceid { background: var(--tealTint); color: var(--teal); border: 1px solid var(--teal); display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .error { background: var(--coralDark); color: var(--coral); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 14px; }
+  .hint { font-size: 11px; color: var(--textFaint); line-height: 1.5; margin-top: -6px; margin-bottom: 14px; }
+  .divider { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; color: var(--textFaint); font-size: 11px; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { background: var(--panelAlt); border-radius: 10px; padding: 12px 14px; }
+  .stat-label { font-size: 11px; color: var(--textFaint); margin-bottom: 4px; }
+  .stat-value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat-unit { font-size: 12px; color: var(--textSecondary); font-weight: 500; margin-left: 2px; }
+  .top-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .top-row .who { font-size: 13px; color: var(--textSecondary); }
+  .top-row a { color: var(--textFaint); font-size: 12px; text-decoration: none; }
+  .top-row a:hover { color: var(--coral); }
+  .updated { font-size: 11px; color: var(--textFaint); text-align: center; margin-top: 10px; }
+  .readonly-badge {
+    display: inline-block; font-size: 10px; color: var(--amber); background: rgba(255,176,32,0.12);
+    border-radius: 6px; padding: 3px 7px; margin-bottom: 14px;
+  }
+  .link-btn { background: none; border: none; color: var(--teal); font-size: 12px; text-decoration: underline; cursor: pointer; padding: 0; width: auto; margin: 0; }
+  .hidden { display: none !important; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.25); border-top-color: currentColor; border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <span class="brand-text">Deye Solar</span>
+  </div>
+  <div class="brand-sub">Remote view</div>
+  <div class="palsoft-credit" style="margin-top: -16px; margin-bottom: 22px;">
+    <svg width="15" height="15" viewBox="0 0 100 100" aria-hidden="true">
+      <rect x="34" y="21" width="46" height="30" rx="15" fill="none" stroke="var(--textFaint)" stroke-width="11" />
+      <rect x="26" y="21" width="17" height="60" rx="8.5" fill="var(--textFaint)" />
+      <circle cx="67" cy="36" r="9" fill="#C98A3D" />
+    </svg>
+    <span>by Palsoft</span>
+  </div>
+
+  <!-- ===================== Login screen ===================== -->
+  <div id="loginScreen" class="card">
+    <div id="loginError" class="error hidden"></div>
+    <label for="nameInput">Name</label>
+    <input type="text" id="nameInput" autocomplete="username" placeholder="Your name" />
+
+    <div id="credentialFields" class="hidden">
+      <label for="passwordInput">Password</label>
+      <input type="password" id="passwordInput" autocomplete="current-password" />
+      <label for="codeInput">6-digit code</label>
+      <input type="tel" id="codeInput" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="123456" />
+    </div>
+
+    <button id="continueBtn" class="btn-primary">Continue</button>
+    <button id="loginBtn" class="btn-primary hidden">Log in</button>
+    <button id="faceIdBtn" class="btn-faceid hidden">Use Face ID / Touch ID</button>
+    <div id="faceIdDivider" class="divider hidden">or</div>
+    <div id="morePasswordLink" class="hidden" style="text-align:center;"><button class="link-btn" id="usePasswordBtn">Use password + code instead</button></div>
+  </div>
+
+  <!-- ===================== Dashboard screen ===================== -->
+  <div id="dashScreen" class="hidden">
+    <div class="top-row">
+      <span class="who">Hi, <span id="whoName"></span></span>
+      <a href="#" id="logoutLink">Log out</a>
+    </div>
+    <div class="readonly-badge">Read-only - settings and controls aren't available here</div>
+
+    <div id="dashError" class="error hidden"></div>
+
+    <div class="card">
+      <div class="stat-grid">
+        <div class="stat"><div class="stat-label">Battery</div><div class="stat-value" id="statSoc">-<span class="stat-unit">%</span></div></div>
+        <div class="stat"><div class="stat-label">Solar now</div><div class="stat-value" id="statPv">-<span class="stat-unit">W</span></div></div>
+        <div class="stat"><div class="stat-label">Load now</div><div class="stat-value" id="statLoad">-<span class="stat-unit">W</span></div></div>
+        <div class="stat"><div class="stat-label" id="battFlowLabel">Battery</div><div class="stat-value" id="statBattFlow">-<span class="stat-unit">W</span></div></div>
+      </div>
+      <div class="updated" id="lastUpdated"></div>
+    </div>
+
+    <div class="card">
+      <div class="stat-label" style="margin-bottom:10px;">Today</div>
+      <div class="stat-grid">
+        <div class="stat"><div class="stat-label">Solar</div><div class="stat-value" id="statPvToday">-<span class="stat-unit">kWh</span></div></div>
+        <div class="stat"><div class="stat-label">Load</div><div class="stat-value" id="statLoadToday">-<span class="stat-unit">kWh</span></div></div>
+        <div class="stat"><div class="stat-label">Grid import</div><div class="stat-value" id="statGridInToday">-<span class="stat-unit">kWh</span></div></div>
+        <div class="stat"><div class="stat-label">Grid export</div><div class="stat-value" id="statGridOutToday">-<span class="stat-unit">kWh</span></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <label style="margin-bottom:10px;">Face ID / Touch ID on this device</label>
+      <button id="setupFaceIdBtn" class="btn-secondary">Set up Face ID / Touch ID here</button>
+      <div class="hint" id="faceIdSetupHint" style="margin-top:4px;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // --- base64url <-> ArrayBuffer (WebAuthn's JSON options use base64url strings; the native
+  // navigator.credentials API needs real ArrayBuffers - this is the standard conversion, kept
+  // local rather than pulling in @simplewebauthn/browser just for this one file with no bundler) ---
+  function b64urlToBuf(b64url) {
+    const pad = '='.repeat((4 - (b64url.length % 4)) % 4);
+    const b64 = (b64url + pad).replace(/-/g, '+').replace(/_/g, '/');
+    const str = atob(b64);
+    const buf = new Uint8Array(str.length);
+    for (let i = 0; i < str.length; i++) buf[i] = str.charCodeAt(i);
+    return buf.buffer;
+  }
+  function bufToB64url(buf) {
+    const bytes = new Uint8Array(buf);
+    let str = '';
+    for (let i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+    return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function webAuthnSupported() {
+    return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
+  }
+
+  const el = (id) => document.getElementById(id);
+  let pendingCreds = null; // { name, password, code } - held only in memory, only while needed for a Face ID setup prompt after a Face ID (not password) login
+
+  function showError(id, msg) {
+    const box = el(id);
+    box.textContent = msg;
+    box.classList.remove('hidden');
+  }
+  function hideError(id) { el(id).classList.add('hidden'); }
+
+  async function api(path, body) {
+    const res = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  // --- Login screen ---
+  el('continueBtn').addEventListener('click', async () => {
+    hideError('loginError');
+    const name = el('nameInput').value.trim();
+    if (!name) return;
+    el('continueBtn').classList.add('hidden');
+    el('credentialFields').classList.remove('hidden');
+    el('loginBtn').classList.remove('hidden');
+    if (webAuthnSupported()) {
+      try {
+        await api('/api/remote/webauthn/login-options', { name }); // just a probe - throws if nobody/no credential, in which case we fall straight to password+code
+        el('faceIdBtn').classList.remove('hidden');
+        el('faceIdDivider').classList.remove('hidden');
+      } catch (e) { /* no Face ID set up for this name yet - password+code only, which is already shown */ }
+    }
+  });
+
+  el('loginBtn').addEventListener('click', async () => {
+    hideError('loginError');
+    const name = el('nameInput').value.trim();
+    const password = el('passwordInput').value;
+    const code = el('codeInput').value.trim();
+    el('loginBtn').disabled = true;
+    try {
+      const data = await api('/api/remote/login', { name, password, code });
+      enterDashboard(data.name, { name, password, code });
+    } catch (e) {
+      showError('loginError', e.message);
+    } finally {
+      el('loginBtn').disabled = false;
+    }
+  });
+
+  el('faceIdBtn').addEventListener('click', async () => {
+    hideError('loginError');
+    const name = el('nameInput').value.trim();
+    try {
+      const options = await api('/api/remote/webauthn/login-options', { name });
+      options.challenge = b64urlToBuf(options.challenge);
+      (options.allowCredentials || []).forEach((c) => { c.id = b64urlToBuf(c.id); });
+      const assertion = await navigator.credentials.get({ publicKey: options });
+      const response = {
+        id: assertion.id, rawId: bufToB64url(assertion.rawId), type: assertion.type,
+        response: {
+          clientDataJSON: bufToB64url(assertion.response.clientDataJSON),
+          authenticatorData: bufToB64url(assertion.response.authenticatorData),
+          signature: bufToB64url(assertion.response.signature),
+          userHandle: assertion.response.userHandle ? bufToB64url(assertion.response.userHandle) : null,
+        },
+        clientExtensionResults: assertion.getClientExtensionResults ? assertion.getClientExtensionResults() : {},
+      };
+      const data = await api('/api/remote/webauthn/login-verify', { name, response });
+      enterDashboard(data.name, null); // no password/code in memory - this device logged in with Face ID alone
+    } catch (e) {
+      showError('loginError', e.name === 'NotAllowedError' ? 'Cancelled or not recognised.' : e.message);
+    }
+  });
+
+  el('usePasswordBtn').addEventListener('click', () => {
+    el('faceIdBtn').classList.add('hidden');
+    el('faceIdDivider').classList.add('hidden');
+    el('morePasswordLink').classList.add('hidden');
+  });
+
+  // --- Dashboard screen ---
+  let pollTimer = null;
+  function enterDashboard(name, creds) {
+    pendingCreds = creds;
+    el('whoName').textContent = name;
+    el('loginScreen').classList.add('hidden');
+    el('dashScreen').classList.remove('hidden');
+    el('faceIdSetupHint').textContent = webAuthnSupported()
+      ? 'Adds a quick biometric unlock on this device - you\'ll still need the password and code once, right now, to set it up.'
+      : 'Face ID / Touch ID / Windows Hello isn\'t available in this browser.';
+    el('setupFaceIdBtn').disabled = !webAuthnSupported();
+    pollStatus();
+    pollTimer = setInterval(pollStatus, 15000);
+  }
+
+  async function pollStatus() {
+    try {
+      const res = await fetch('/api/remote/status');
+      if (res.status === 401) { clearInterval(pollTimer); location.reload(); return; }
+      const data = await res.json();
+      hideError('dashError');
+      const fmt = (v, digits) => (v == null ? '-' : digits != null ? Number(v).toFixed(digits) : Math.round(v));
+      el('statSoc').innerHTML = fmt(data.batterySocPct) + '<span class="stat-unit">%</span>';
+      el('statPv').innerHTML = fmt(data.pvNowW) + '<span class="stat-unit">W</span>';
+      el('statLoad').innerHTML = fmt(data.loadNowW) + '<span class="stat-unit">W</span>';
+      // Charge and discharge are two separate published values (never both at once in practice) -
+      // show whichever is actually nonzero rather than inventing a single signed "net" number.
+      const charge = data.batteryChargePowerW || 0, discharge = data.batteryDischargePowerW || 0;
+      el('battFlowLabel').textContent = discharge > charge ? 'Battery discharging' : 'Battery charging';
+      el('statBattFlow').innerHTML = fmt(Math.max(charge, discharge)) + '<span class="stat-unit">W</span>';
+      el('statPvToday').innerHTML = fmt(data.pvEnergyTodayKwh, 1) + '<span class="stat-unit">kWh</span>';
+      el('statLoadToday').innerHTML = fmt(data.loadEnergyTodayKwh, 1) + '<span class="stat-unit">kWh</span>';
+      el('statGridInToday').innerHTML = fmt(data.gridImportTodayKwh, 1) + '<span class="stat-unit">kWh</span>';
+      el('statGridOutToday').innerHTML = fmt(data.gridExportTodayKwh, 1) + '<span class="stat-unit">kWh</span>';
+      el('lastUpdated').textContent = data.fetched ? `Updated ${new Date(data.fetched).toLocaleTimeString()}` : 'Waiting for the first reading...';
+      if (data.error) showError('dashError', `This add-on's own inverter connection is reporting: ${data.error}`);
+    } catch (e) {
+      showError('dashError', 'Lost connection - retrying...');
+    }
+  }
+
+  el('logoutLink').addEventListener('click', async (e) => {
+    e.preventDefault();
+    clearInterval(pollTimer);
+    try { await api('/api/remote/logout', {}); } catch (e) {}
+    location.reload();
+  });
+
+  el('setupFaceIdBtn').addEventListener('click', async () => {
+    el('faceIdSetupHint').textContent = '';
+    let creds = pendingCreds;
+    if (!creds || !creds.password || !creds.code) {
+      const password = prompt('Re-enter your password to confirm:');
+      const code = prompt('And the current 6-digit code:');
+      if (!password || !code) return;
+      creds = { name: el('whoName').textContent, password, code };
+    }
+    try {
+      const options = await api('/api/remote/webauthn/register-options', creds);
+      options.challenge = b64urlToBuf(options.challenge);
+      options.user.id = b64urlToBuf(options.user.id);
+      (options.excludeCredentials || []).forEach((c) => { c.id = b64urlToBuf(c.id); });
+      const credential = await navigator.credentials.create({ publicKey: options });
+      const response = {
+        id: credential.id, rawId: bufToB64url(credential.rawId), type: credential.type,
+        response: {
+          clientDataJSON: bufToB64url(credential.response.clientDataJSON),
+          attestationObject: bufToB64url(credential.response.attestationObject),
+          transports: credential.response.getTransports ? credential.response.getTransports() : [],
+        },
+        clientExtensionResults: credential.getClientExtensionResults ? credential.getClientExtensionResults() : {},
+      };
+      await api('/api/remote/webauthn/register-verify', { name: creds.name, response, label: navigator.userAgentData ? navigator.userAgentData.platform : navigator.platform });
+      el('faceIdSetupHint').textContent = 'Done - this device can unlock with Face ID / Touch ID next time.';
+    } catch (e) {
+      el('faceIdSetupHint').textContent = e.name === 'NotAllowedError' ? 'Cancelled.' : `Could not set it up: ${e.message}`;
+    }
+  });
+})();
+</script>
+</body>
+</html>

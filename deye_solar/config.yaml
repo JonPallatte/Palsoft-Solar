@@ -1,0 +1,39 @@
+name: "Deye Solar"
+version: "0.13.15"
+slug: "deye_solar"
+description: "Dashboard and automation layer for Deye, Sunsynk, or LuxPower hybrid inverters - connects directly to the dongle over WiFi (no separate HA integration required), with a brand switcher and three selectable UI looks (Instrument Panel, Power Flow, Daylight) - a separate add-on alongside the existing LuxPower-based Solar/Power Dashboard install, not a replacement for it"
+url: "https://github.com/JonPallatte/Palsoft-Solar"
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:solar-power-variant
+panel_title: "Deye Solar"
+homeassistant_api: true
+# Lets this add-on reach the Home Assistant host's own D-Bus/BlueZ service, which is how it talks
+# to a Deye/Sunsynk dongle over Bluetooth (the optional alternative to the WiFi connection below -
+# see "Connection method" in Settings > System). Needed only for that Bluetooth path; the WiFi
+# connection this add-on has always used doesn't need it. On Home Assistant OS this is handled
+# automatically with no extra setup on your side.
+host_dbus: true
+# Direct access for external clients (like a native mobile app) that can't go through ingress -
+# ingress only ever accepts connections from Home Assistant's own internal proxy IP by design,
+# so it can't serve as a stable API endpoint for anything outside Home Assistant itself. This
+# coexists with ingress rather than replacing it; the web UI you already use is unaffected.
+#
+# NOTE: 8310 on the host side is a guess, not a verified-free port - Power Dashboard, Power
+# Dashboard Beta, Solar, Fish Monitor, Weather etc. may already have claimed other host ports.
+# If this add-on fails to start with a port-conflict error, change the host-side number below
+# (the 8310) to something unused and reinstall.
+ports:
+  8099/tcp: 8310
+ports_description:
+  8099/tcp: "Direct API access for external clients (e.g. a mobile app) - requires the API key shown in this add-on's own interface"
+# Optional: overrides the home location set in Home Assistant, used for weather and sunrise/sunset.
+options: {}
+schema:
+  latitude: "float(-90,90)?"
+  longitude: "float(-180,180)?"
