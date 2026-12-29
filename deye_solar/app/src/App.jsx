@@ -345,13 +345,10 @@ const UI_THEME_META = {
 };
 
 // Footer follow/contact links - see the icon row near the bottom of the Settings page.
-// email is left blank on purpose - this ships in a public repo, and no contact-email address has
-// been confirmed, so nothing is guessed here. The Mail icon only renders once PALSOFT_LINKS.email
-// is set to a real mailto: link.
 const PALSOFT_LINKS = {
   linkedin: 'https://www.linkedin.com/in/jon-p-74b31122a/',
   github: 'https://github.com/JonPallatte/Palsoft-Solar',
-  email: '',
+  email: 'mailto:pallattej+palsoft@gmail.com',
 };
 
 const ICONS = { shirt: Shirt, utensils: UtensilsCrossed, flame: Flame, waves: Waves, fish: Fish, custom: Plus, tv: Tv, fan: Fan, lightbulb: Lightbulb, laptop: Laptop, car: Car, wind: Wind, zap: Zap };
