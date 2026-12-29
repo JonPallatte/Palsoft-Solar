@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.17 - 2026-12-29
+
+- The footer's email icon (added in 0.13.16 but hidden until a real address was confirmed) is now
+  live: pallattej+palsoft@gmail.com.
+
 ## 0.13.16 - 2026-12-29
 
 ### New: remote admin access, panel compatibility checker, light/dark mode for every look
