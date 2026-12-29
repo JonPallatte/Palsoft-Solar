@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.13.16 - 2026-12-29
+
+### New: remote admin access, panel compatibility checker, light/dark mode for every look
+
+- Remote access (Settings > Remote access) now has a per-person Admin toggle, not just the
+  read-only dashboard. A remote user flagged Admin gets full access over their signed-in session -
+  the same as being on the home network, settings included - while everyone else keeps the
+  original view-only `/remote` page. Off by default for everyone.
+- New "Panel compatibility checker" under Settings > System, next to Inverter specifications - a
+  what-if calculator for a panel you're considering: enter its watts/count (and optionally Voc/Isc
+  from its own datasheet) and it checks the result against your inverter's per-MPPT power limit,
+  voltage window, and max current, for either a new string on a free MPPT or adding to one you
+  already have. It never looks panel specs up itself and never changes your actual arrays - it's
+  a check, not an edit.
+- Every Appearance look (Instrument Panel, Power Flow, Daylight) now has its own light and dark
+  version, picked independently of which layout you're on - so "dark mode" no longer means
+  Instrument Panel specifically, and Daylight isn't the only light option. The header's quick
+  toggle button now flips light/dark only, keeping whichever layout is selected in Settings >
+  Appearance, which also gained its own Dark/Light picker.
+- The footer's "editable" note now only shows on tabs that actually have something to edit -
+  Overview gets its own, accurate line instead.
+- Added LinkedIn/GitHub follow icons to the footer, under the existing Palsoft Solar credit (a
+  third, email, is wired up but hidden until a contact address is set in `PALSOFT_LINKS`).
+
 ## 0.13.15 - 2026-12-29
 
 - Your location is no longer hard-coded. Weather, sunrise/sunset and nearby-outage lookups now use
