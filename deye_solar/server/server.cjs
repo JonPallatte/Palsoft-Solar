@@ -89,6 +89,19 @@ function requireApiKeyUnlessIngress(req, res, next) {
   const providedKey = req.headers['x-api-key'];
   const realKey = getOrCreateApiKey();
   if (providedKey && providedKey === realKey) return next();
+  // A remote-access person Jon has explicitly flagged as Admin (Settings > Remote access > the
+  // toggle next to their name, backed by POST /api/remote/users/:id/admin - local-only, so a
+  // remote person can never grant this to themselves) gets the same full access as anyone on the
+  // home network, not just the read-only /api/remote/* surface everyone else here is limited to.
+  // Still gated behind their own password + TOTP (and this exact, live, non-expired session
+  // cookie) - this doesn't change how they log in, only what their session can reach afterwards.
+  const remoteToken = getCookie(req, 'remote_session');
+  if (remoteToken) {
+    const remoteStore = loadRemoteAuth();
+    const session = remoteStore.sessions.find((s) => s.token === remoteToken);
+    const sessionUser = session && remoteStore.users.find((u) => u.id === session.userId);
+    if (sessionUser && sessionUser.isAdmin) return next();
+  }
   res.status(401).json({ error: 'Missing or invalid X-API-Key header.' });
 }
 
@@ -3255,6 +3268,7 @@ function findRemoteUserByName(store, name) {
 function publicRemoteUser(u, allSessions) {
   return {
     id: u.id, name: u.name, confirmed: u.confirmed, createdAt: u.createdAt,
+    isAdmin: !!u.isAdmin,
     webAuthnCount: (u.webAuthnCredentials || []).length,
     sessions: allSessions.filter((s) => s.userId === u.id).map((s) => ({ id: s.id, createdAt: s.createdAt, expiresAt: s.expiresAt, userAgent: s.userAgent })),
   };
@@ -3325,6 +3339,7 @@ app.post('/api/remote/users', async (req, res) => {
     passwordHash: bcrypt.hashSync(password, 10),
     totpSecret: secret,
     confirmed: false,
+    isAdmin: false, // view-only by default - see POST /api/remote/users/:id/admin below
     createdAt: new Date().toISOString(),
     webAuthnCredentials: [],
   };
@@ -3348,6 +3363,22 @@ app.post('/api/remote/users/:id/confirm', async (req, res) => {
   user.confirmed = true;
   saveRemoteAuth(store);
   res.json({ ok: true });
+});
+
+// Promotes/demotes a remote-access person between read-only (the default - see "Remote access"
+// above, which is deliberately read-only by construction) and full admin, meaning their /remote
+// session gets exactly the same access as someone on the home network - every Settings page,
+// every write/config/backup endpoint, not just /api/remote/status. Local-only, like the rest of
+// user management above: only reachable from inside the home network or with the API key, so a
+// remote person can never grant themselves this - only Jon, from Settings, can flip it.
+app.post('/api/remote/users/:id/admin', (req, res) => {
+  const store = loadRemoteAuth();
+  const user = store.users.find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'No such person.' });
+  const { isAdmin } = req.body || {};
+  user.isAdmin = !!isAdmin;
+  saveRemoteAuth(store);
+  res.json({ ok: true, isAdmin: user.isAdmin });
 });
 
 app.delete('/api/remote/users/:id', (req, res) => {
@@ -3380,7 +3411,7 @@ app.post('/api/remote/login', async (req, res) => {
   if (!bcrypt.compareSync(password || '', user.passwordHash)) return generic();
   if (!(await totpVerify(code, user.totpSecret))) return generic();
   issueRemoteSession(res, user.id, req.headers['user-agent']);
-  res.json({ ok: true, name: user.name });
+  res.json({ ok: true, name: user.name, isAdmin: !!user.isAdmin });
 });
 
 app.post('/api/remote/logout', (req, res) => {
@@ -3529,7 +3560,7 @@ app.post('/api/remote/webauthn/login-verify', async (req, res) => {
   stored.counter = verification.authenticationInfo.newCounter;
   saveRemoteAuth(store);
   issueRemoteSession(res, user.id, req.headers['user-agent']);
-  res.json({ ok: true, name: user.name });
+  res.json({ ok: true, name: user.name, isAdmin: !!user.isAdmin });
 });
 
 app.get('/remote', (req, res) => {
