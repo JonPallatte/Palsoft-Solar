@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, LabelList, Cell, Tooltip, AreaChart, Area, ReferenceLine } from 'recharts';
-import { Droplets, Shirt, UtensilsCrossed, Flame, Waves, CloudRain, Sun, Fish, Cloud, Plus, Trash2, SunDim, Settings, Home, BatteryMedium, Moon, Zap, CalendarDays, Upload, Activity, TrendingUp, Wallet, Tv, Fan, Lightbulb, Laptop, Car, Wind, Plug, AlertTriangle, ChevronDown, HelpCircle, Globe, Smartphone, ShieldCheck, Cpu, Github, Send } from 'lucide-react';
+import { Droplets, Shirt, UtensilsCrossed, Flame, Waves, CloudRain, Sun, Fish, Cloud, Plus, Trash2, SunDim, Settings, Home, BatteryMedium, Moon, Zap, CalendarDays, Upload, Activity, TrendingUp, Wallet, Tv, Fan, Lightbulb, Laptop, Car, Wind, Plug, AlertTriangle, ChevronDown, HelpCircle, Globe, Smartphone, ShieldCheck, Cpu, Github, Send, Linkedin, Mail } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 // Replaces the original prototype's window.storage with the add-on's own backend, which persists
@@ -263,11 +263,95 @@ const DAYLIGHT_COLORS = {
   borderStrong: '#D8D8D2',
 };
 
-const UI_THEME_COLORS = { instrument: INSTRUMENT_COLORS, flow: FLOW_COLORS, daylight: DAYLIGHT_COLORS };
+// --- Light/dark counterparts for the other two looks (Settings > Appearance), added so every
+// theme works either way rather than tying "light" to Daylight alone. Each keeps its theme's own
+// character - same hue family and layout as its sibling - rather than a flat color inversion:
+// Instrument Light is a cool, clean dashboard (not Daylight's warm editorial paper); Flow Light
+// keeps the glass/blur panels and gradient ring, just in light glass instead of dark glass.
+const INSTRUMENT_COLORS_LIGHT = {
+  bg: '#EEF1F3',
+  panel: '#FFFFFF',
+  panelAlt: '#E3E7EB',
+  amber: '#B6790A',
+  amberDark: '#FBECD2',
+  amberTint: 'rgba(182,121,10,0.12)',
+  teal: '#0E8C7F',
+  tealDark: '#D7EFEC',
+  tealTint: 'rgba(14,140,127,0.12)',
+  coral: '#D13F3F',
+  coralDark: '#FADAD8',
+  coralTint: 'rgba(209,63,63,0.12)',
+  textPrimary: '#14181B',
+  textSecondary: '#5B6670',
+  textFaint: '#95A0A9',
+  border: '#DDE2E6',
+  borderStrong: '#C9D0D6',
+};
+
+const FLOW_COLORS_LIGHT = {
+  bg: '#EAF0F2',
+  panel: 'rgba(255,255,255,0.65)',
+  panelAlt: 'rgba(255,255,255,0.85)',
+  amber: '#B8860B',
+  amberDark: '#F6E7C9',
+  amberTint: 'rgba(184,134,11,0.14)',
+  teal: '#0E9488',
+  tealDark: '#D7EFEC',
+  tealTint: 'rgba(14,148,136,0.14)',
+  coral: '#C23A55',
+  coralDark: '#F7DCE1',
+  coralTint: 'rgba(194,58,85,0.14)',
+  textPrimary: '#16191C',
+  textSecondary: '#596470',
+  textFaint: '#8D98A3',
+  border: 'rgba(0,0,0,0.08)',
+  borderStrong: 'rgba(0,0,0,0.14)',
+};
+
+// Daylight's dark counterpart stays true to its "minimal, editorial" character (muted, slightly
+// warm, restrained accents) rather than borrowing Instrument's punchier dark palette or Flow's
+// glassy one - the outlined-dial layout (uiTheme === 'daylight' in the Overview hero) is unchanged.
+const DAYLIGHT_COLORS_DARK = {
+  bg: '#14151A',
+  panel: '#1C1E24',
+  panelAlt: '#24262E',
+  amber: '#D9A54B',
+  amberDark: '#3C2F18',
+  amberTint: 'rgba(217,165,75,0.12)',
+  teal: '#4FAE9E',
+  tealDark: '#17322C',
+  tealTint: 'rgba(79,174,158,0.12)',
+  coral: '#D06B5C',
+  coralDark: '#3A2019',
+  coralTint: 'rgba(208,107,92,0.12)',
+  textPrimary: '#EDEDEA',
+  textSecondary: '#9A9D92',
+  textFaint: '#5C5F56',
+  border: '#2C2E34',
+  borderStrong: '#3A3D44',
+};
+
+// Keyed [theme][mode] now, rather than one fixed palette per theme - see uiMode (light/dark),
+// which is independent of uiTheme (instrument/flow/daylight - the layout/choreography choice).
+const UI_THEME_COLORS = {
+  instrument: { dark: INSTRUMENT_COLORS, light: INSTRUMENT_COLORS_LIGHT },
+  flow: { dark: FLOW_COLORS, light: FLOW_COLORS_LIGHT },
+  daylight: { dark: DAYLIGHT_COLORS_DARK, light: DAYLIGHT_COLORS },
+};
 const UI_THEME_META = {
   instrument: { label: 'Instrument Panel', description: 'Dark tiles, teal/amber/coral accents - closest to the original look.' },
   flow: { label: 'Power Flow', description: 'Darker, glassy, mission-control feel with a gradient SOC ring.' },
-  daylight: { label: 'Daylight', description: 'Light, minimal, editorial - an outlined dial instead of boxed tiles.' },
+  daylight: { label: 'Daylight', description: 'Minimal, editorial - an outlined dial instead of boxed tiles.' },
+};
+
+// Footer follow/contact links - see the icon row near the bottom of the Settings page.
+// email is left blank on purpose - this ships in a public repo, and no contact-email address has
+// been confirmed, so nothing is guessed here. The Mail icon only renders once PALSOFT_LINKS.email
+// is set to a real mailto: link.
+const PALSOFT_LINKS = {
+  linkedin: 'https://www.linkedin.com/in/jon-p-74b31122a/',
+  github: 'https://github.com/JonPallatte/Palsoft-Solar',
+  email: '',
 };
 
 const ICONS = { shirt: Shirt, utensils: UtensilsCrossed, flame: Flame, waves: Waves, fish: Fish, custom: Plus, tv: Tv, fan: Fan, lightbulb: Lightbulb, laptop: Laptop, car: Car, wind: Wind, zap: Zap };
@@ -1000,6 +1084,101 @@ function cleaningRecommendation(lastCleaned, daysSinceRain) {
   return { level: 'ok', message: `${days} days since last clean, ${daysSinceRain !== null ? daysSinceRain + ' days since rain' : 'rain data unavailable'} - no action needed yet.` };
 }
 
+// --- Panel compatibility checker (Settings > System) -----------------------------------------
+// A pure "what-if" calculator, not a panel-spec lookup: it never guesses a panel's own numbers.
+// Brand/watt/count are required; Voc/Isc are optional and must come from the panel's own
+// datasheet if supplied - the voltage/current checks below simply don't run without them, rather
+// than falling back to an assumed value. It reads settings/inverter-model figures that are
+// already verified elsewhere in this file (mpptLimitWatts, INVERTER_SPEC_FAMILIES) but never
+// writes anything back to solar.arrays.
+
+// mpptVoltageRange on an inverter-model record looks like "150-425V" - pull out the two numbers.
+function parseRangeV(rangeStr) {
+  if (!rangeStr) return null;
+  const m = String(rangeStr).match(/([\d.]+)\s*-\s*([\d.]+)/);
+  if (!m) return null;
+  return { min: Number(m[1]), max: Number(m[2]) };
+}
+
+// maxPvIscCurrent looks like "44+44+44A" (one figure per MPPT, same order as mpptCount) - pull
+// out the single per-string ceiling (they're always equal across strings on every model in
+// INVERTER_SPEC_FAMILIES today, so the first figure is the per-string figure).
+function parsePerStringA(ampStr) {
+  if (!ampStr) return null;
+  const m = String(ampStr).match(/([\d.]+)/);
+  return m ? Number(m[1]) : null;
+}
+
+// existingWatts/existingVoc: what's already committed to the target string, when mode === 'add' -
+// existingWatts is computable directly from solar.arrays (watt*count is already stored per array),
+// but existingVoc isn't (arrays don't store Voc), so the caller passes whatever the person typed
+// in for "what the existing string already stacks to," left at 0 if they didn't supply one - the
+// voltage check then only reflects the new panels' own contribution, same as mode === 'new'.
+function computePanelCompatibility({ watt, count, voc, isc, mpptLimitWatts, model, mode, existingWatts = 0, existingVoc = 0 }) {
+  const newWatts = watt * count;
+  const totalWatts = existingWatts + newWatts;
+  const checks = [];
+  let verdict = 'compatible';
+
+  // 1. Power budget against the per-MPPT ceiling - always computable, the one check that never
+  // depends on optional panel-datasheet fields.
+  if (mpptLimitWatts) {
+    if (totalWatts > mpptLimitWatts) {
+      verdict = 'incompatible';
+      checks.push({ ok: false, label: 'Power budget', detail: `${totalWatts.toLocaleString()}W total exceeds the ${mpptLimitWatts.toLocaleString()}W per-MPPT limit - the inverter will clip the excess rather than lose the panels, but you're paying for capacity it can't use.` });
+    } else {
+      const pctOfLimit = Math.round((totalWatts / mpptLimitWatts) * 100);
+      checks.push({ ok: true, label: 'Power budget', detail: `${totalWatts.toLocaleString()}W total is ${pctOfLimit}% of the ${mpptLimitWatts.toLocaleString()}W per-MPPT limit.` });
+    }
+  }
+
+  // 2. Voltage stacking against the inverter model's MPPT voltage window - only if Voc was given.
+  if (voc) {
+    const stringVoc = existingVoc + voc * count;
+    const range = model ? parseRangeV(model.mpptVoltageRange) : null;
+    if (range) {
+      if (stringVoc > range.max) {
+        verdict = 'incompatible';
+        checks.push({ ok: false, label: 'String voltage (Voc)', detail: `Stacks to ${Math.round(stringVoc)}V Voc, above this model's ${range.max}V MPPT ceiling - risk of inverter shutdown or damage in cold weather, when Voc runs highest.` });
+      } else if (stringVoc < range.min) {
+        verdict = 'incompatible';
+        checks.push({ ok: false, label: 'String voltage (Voc)', detail: `Stacks to only ${Math.round(stringVoc)}V Voc, below this model's ${range.min}V MPPT floor - the string may fail to start tracking, especially at low light.` });
+      } else {
+        checks.push({ ok: true, label: 'String voltage (Voc)', detail: `Stacks to ${Math.round(stringVoc)}V Voc, within this model's ${range.min}-${range.max}V MPPT window.` });
+      }
+    }
+  }
+
+  // 3. Per-string current against the inverter model's max PV Isc - only if Isc was given.
+  // Caveat: this is the per-STRING figure for one MPPT on its own. Wiring two strings in
+  // parallel onto a single MPPT roughly doubles the current the inverter sees, which this
+  // calculator has no way to know about - worth rechecking by hand if that's the wiring.
+  if (isc) {
+    const perStringA = model ? parsePerStringA(model.maxPvIscCurrent) : null;
+    if (perStringA) {
+      if (isc > perStringA) {
+        verdict = 'incompatible';
+        checks.push({ ok: false, label: 'String current (Isc)', detail: `${isc}A Isc exceeds this model's ${perStringA}A per-string ceiling, assuming this string has its own MPPT.` });
+      } else {
+        checks.push({ ok: true, label: 'String current (Isc)', detail: `${isc}A Isc is within this model's ${perStringA}A per-string ceiling, assuming this string has its own MPPT. Two strings paralleled onto one MPPT roughly double the current seen there - recheck against ${perStringA}A if that's the wiring.` });
+      }
+    }
+  }
+
+  let recommendation;
+  if (verdict === 'incompatible') {
+    recommendation = mode === 'add'
+      ? 'Start a new string on a free MPPT instead of adding to this one, or reduce the panel count so the combined string stays within the limits above.'
+      : 'Reduce the panel count, or split them across more than one MPPT/string so each stays within the limits above.';
+  } else {
+    recommendation = mode === 'add'
+      ? 'Safe to add to the existing string, based on the figures entered.'
+      : 'Safe to wire as a new string on a free MPPT, based on the figures entered.';
+  }
+
+  return { verdict, checks, recommendation, totalWatts };
+}
+
 const LUX_COLS = {
   time: 'Time',
   soc: 'SOC(%)',
@@ -1184,17 +1363,14 @@ function parseMultiStringMonthlyWorkbook(arrayBuffer) {
 }
 
 export default function PowerDashboard() {
-  // 'instrument' | 'flow' | 'daylight' - see UI_THEME_COLORS/UI_THEME_META above.
+  // 'instrument' | 'flow' | 'daylight' - the layout/choreography choice only, see UI_THEME_META above.
   const [uiTheme, setUiTheme] = useState('instrument');
-  const isLightUi = uiTheme === 'daylight'; // the only light-background look of the three, used for a couple of shadow tweaks below
-  // Remembers whichever dark theme (instrument or flow) was active before switching to daylight,
-  // so the single header toggle button below can be a direct dark<->daylight flip rather than a
-  // 3-way cycle. 'instrument' and 'flow' are BOTH dark ('flow' is actually the darker of the two -
-  // see its description above), so cycling instrument -> flow -> daylight means the quickest way
-  // to reach daylight from the default look used to be two taps through an even-darker screen
-  // first - exactly the "incredibly dark mode, no easy way to switch" complaint this fixes.
-  const lastDarkTheme = useRef('instrument');
-  if (uiTheme !== 'daylight') lastDarkTheme.current = uiTheme;
+  // 'dark' | 'light' - the color choice, independent of uiTheme now that every theme has both
+  // (see UI_THEME_COLORS above). Each theme used to be locked to one color mode (Daylight = light,
+  // the other two = always dark); this is what makes "switch to light mode" and "switch to dark
+  // mode" work no matter which of the 3 layouts is selected.
+  const [uiMode, setUiMode] = useState('dark');
+  const isLightUi = uiMode === 'light'; // used for a couple of shadow tweaks below
   const [useLiveHa, setUseLiveHa] = useState(false);
   const [haSetupDone, setHaSetupDone] = useState(false);
   const [haPrefix, setHaPrefix] = useState('deye_inverter');
@@ -1311,6 +1487,16 @@ export default function PowerDashboard() {
   // INVERTER_SPEC_FAMILIES) - just a visible list for now, newest first, not sent anywhere.
   const [modelRequests, setModelRequests] = useState([]);
   const [newModelRequestText, setNewModelRequestText] = useState('');
+  // Panel compatibility checker (Settings > System, next to "Inverter specifications") - a pure
+  // what-if calculator, never written to solar.arrays. See computePanelCompatibility above.
+  const [panelCheckBrand, setPanelCheckBrand] = useState('');
+  const [panelCheckWatt, setPanelCheckWatt] = useState('');
+  const [panelCheckCount, setPanelCheckCount] = useState('');
+  const [panelCheckVoc, setPanelCheckVoc] = useState('');
+  const [panelCheckIsc, setPanelCheckIsc] = useState('');
+  const [panelCheckMode, setPanelCheckMode] = useState('new'); // 'new' string on a free MPPT, or 'add' to an existing one
+  const [panelCheckTargetString, setPanelCheckTargetString] = useState('');
+  const [panelCheckExistingVoc, setPanelCheckExistingVoc] = useState('');
   const [newAsset, setNewAsset] = useState({ date: '', category: 'battery', description: '', quantity: '1', totalCost: '', capacityKwhEach: '', wattEach: '' });
   const [assetCsvImporting, setAssetCsvImporting] = useState(false);
   const [assetCsvResult, setAssetCsvResult] = useState(null); // { addedCount, dupCount, skipped, totalRows } | { error }
@@ -1441,7 +1627,7 @@ export default function PowerDashboard() {
     }
   }
 
-  const C = UI_THEME_COLORS[uiTheme] || INSTRUMENT_COLORS;
+  const C = (UI_THEME_COLORS[uiTheme] && UI_THEME_COLORS[uiTheme][uiMode]) || INSTRUMENT_COLORS;
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60000);
@@ -1486,17 +1672,30 @@ export default function PowerDashboard() {
         const res6 = await storage.get('generation-history');
         if (res6 && res6.value) setGenerationHistory(JSON.parse(res6.value));
       } catch (e) {}
+      let resolvedUiTheme = 'instrument';
       try {
         const resUiTheme = await storage.get('ui-theme-pref');
         if (resUiTheme && resUiTheme.value && UI_THEME_COLORS[resUiTheme.value]) {
+          resolvedUiTheme = resUiTheme.value;
           setUiTheme(resUiTheme.value);
         } else {
           // Migrate the old binary light/dark preference (pre-v0.4.0) rather than silently
           // resetting someone's chosen look - 'light' maps to the one light option, 'dark' to
           // the closest-to-before dark option.
           const resOldTheme = await storage.get('theme-pref');
-          if (resOldTheme && resOldTheme.value === 'light') setUiTheme('daylight');
-          else if (resOldTheme && resOldTheme.value === 'dark') setUiTheme('instrument');
+          if (resOldTheme && resOldTheme.value === 'light') { resolvedUiTheme = 'daylight'; setUiTheme('daylight'); }
+          else if (resOldTheme && resOldTheme.value === 'dark') { resolvedUiTheme = 'instrument'; setUiTheme('instrument'); }
+        }
+      } catch (e) {}
+      try {
+        const resUiMode = await storage.get('ui-mode-pref');
+        if (resUiMode && (resUiMode.value === 'dark' || resUiMode.value === 'light')) {
+          setUiMode(resUiMode.value);
+        } else {
+          // No explicit mode saved yet (pre-light/dark-split install). Derive a default that
+          // matches what the person already saw rather than surprising them: Daylight used to be
+          // the only light look, so carry that forward; the other two were always dark.
+          setUiMode(resolvedUiTheme === 'daylight' ? 'light' : 'dark');
         }
       } catch (e) {}
       try {
@@ -1638,6 +1837,11 @@ export default function PowerDashboard() {
     if (!loaded) return;
     storage.set('ui-theme-pref', uiTheme).catch(() => {});
   }, [uiTheme, loaded]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    storage.set('ui-mode-pref', uiMode).catch(() => {});
+  }, [uiMode, loaded]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -1963,6 +2167,26 @@ export default function PowerDashboard() {
     try {
       await fetch(`api/remote/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
     } catch (e) {}
+    refreshRemoteUsers();
+  }
+
+  // Admin is a per-user flag, not a global switch: a remote session that belongs to an admin user
+  // passes straight through the app's normal API gate (full read/write, same as being on the home
+  // network), while everyone else keeps the original read-only /remote dashboard. Optimistic update
+  // first so the toggle feels instant, then reconciled against the server's own record.
+  async function handleToggleRemoteAdmin(id, nextIsAdmin) {
+    setRemoteUsers((list) => list.map((u) => (u.id === id ? { ...u, isAdmin: nextIsAdmin } : u)));
+    try {
+      const res = await fetch(`api/remote/users/${encodeURIComponent(id)}/admin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isAdmin: nextIsAdmin }),
+      });
+      if (!res.ok) throw new Error(`${res.status}`);
+    } catch (e) {
+      // revert on failure rather than leaving the toggle showing a state the server didn't accept
+      setRemoteUsers((list) => list.map((u) => (u.id === id ? { ...u, isAdmin: !nextIsAdmin } : u)));
+    }
     refreshRemoteUsers();
   }
 
@@ -3952,12 +4176,12 @@ export default function PowerDashboard() {
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               className="theme-btn"
-              onClick={() => setUiTheme((t) => (t === 'daylight' ? lastDarkTheme.current : 'daylight'))}
+              onClick={() => setUiMode((m) => (m === 'light' ? 'dark' : 'light'))}
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, borderRadius: 12, border: `1px solid ${C.border}`, background: C.panel, color: C.textSecondary, cursor: 'pointer' }}
-              aria-label={uiTheme === 'daylight' ? 'Switch to dark mode' : 'Switch to Daylight (light mode)'}
-              title={uiTheme === 'daylight' ? 'Switch to dark mode' : 'Switch to Daylight (light mode) - see Settings for the Power Flow look too'}
+              aria-label={uiMode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              title={uiMode === 'light' ? 'Switch to dark mode' : 'Switch to light mode - keeps whichever of the 3 looks is selected in Settings'}
             >
-              {uiTheme === 'daylight' ? <Moon size={17} /> : <Sun size={17} />}
+              {uiMode === 'light' ? <Moon size={17} /> : <Sun size={17} />}
             </button>
             <button
               onClick={() => setRainDay((r) => !r)}
@@ -5460,6 +5684,25 @@ export default function PowerDashboard() {
 
         {activeTab === 'system' && (<>
         <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="appearance" title="Appearance" icon={<SunDim size={16} color={C.textSecondary} />} animationDelay="0.55s">
+          <div style={{ fontSize: 11, fontWeight: 700, color: C.textFaint, marginBottom: 8 }}>Color mode</div>
+          <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
+            {[{ key: 'dark', label: 'Dark', Icon: Moon }, { key: 'light', label: 'Light', Icon: Sun }].map(({ key, label, Icon }) => (
+              <button
+                key={key}
+                onClick={() => setUiMode(key)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderRadius: 12, cursor: 'pointer',
+                  border: uiMode === key ? `2px solid ${C.teal}` : `1px solid ${C.border}`,
+                  background: uiMode === key ? C.tealTint : C.panelAlt,
+                  color: uiMode === key ? C.teal : C.textPrimary, fontSize: 13, fontWeight: 700,
+                }}
+              >
+                <Icon size={15} />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, fontWeight: 700, color: C.textFaint, marginBottom: 8 }}>Layout</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
             {Object.entries(UI_THEME_META).map(([key, meta]) => (
               <button
@@ -5746,6 +5989,118 @@ export default function PowerDashboard() {
           })()}
         </AccordionSection>
 
+        <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="panel-compatibility" title="Panel compatibility checker" icon={<ShieldCheck size={16} color={C.textSecondary} />} animationDelay="0.607s">
+          <div style={{ fontSize: 12, color: C.textFaint, lineHeight: 1.5, marginBottom: 14 }}>
+            A what-if calculator for a panel you're considering buying - it never looks up panel specs
+            itself (there's no database of them here), so enter what's on the panel's own datasheet.
+            Watt and count are enough for the power check; add Voc and/or Isc from the datasheet for
+            the voltage and current checks too. This doesn't change your arrays below - it's just a check.
+          </div>
+
+          {(() => {
+            const family = INVERTER_SPEC_FAMILIES[inverterBrand];
+            const model = family ? (family.find((m) => m.id === settings.inverterModel) || family[0]) : null;
+            const stringNames = Object.keys(stringGroups);
+            const watt = Number(panelCheckWatt);
+            const count = Number(panelCheckCount);
+            const voc = Number(panelCheckVoc);
+            const isc = Number(panelCheckIsc);
+            const existingVoc = Number(panelCheckExistingVoc);
+            const targetGroup = panelCheckMode === 'add' ? stringGroups[panelCheckTargetString] : null;
+            const existingWatts = panelCheckMode === 'add' && targetGroup ? targetGroup.reduce((sum, a) => sum + a.count * a.watt, 0) : 0;
+            const canCompute = watt > 0 && count > 0 && (panelCheckMode === 'new' || panelCheckTargetString);
+            const result = canCompute
+              ? computePanelCompatibility({
+                  watt, count,
+                  voc: voc > 0 ? voc : 0,
+                  isc: isc > 0 ? isc : 0,
+                  mpptLimitWatts: settings.mpptLimitWatts,
+                  model,
+                  mode: panelCheckMode,
+                  existingWatts,
+                  existingVoc: existingVoc > 0 ? existingVoc : 0,
+                })
+              : null;
+
+            return (
+              <>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                  {[{ key: 'new', label: 'New string, free MPPT' }, { key: 'add', label: 'Add to existing string' }].map((o) => (
+                    <button
+                      key={o.key}
+                      onClick={() => setPanelCheckMode(o.key)}
+                      style={{
+                        flex: 1, fontSize: 12, padding: '8px 10px', borderRadius: 8, cursor: 'pointer', fontWeight: 700,
+                        border: panelCheckMode === o.key ? `2px solid ${C.teal}` : `1px solid ${C.border}`,
+                        background: panelCheckMode === o.key ? C.tealTint : C.panelAlt,
+                        color: panelCheckMode === o.key ? C.teal : C.textSecondary,
+                      }}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+
+                {panelCheckMode === 'add' && (
+                  <div style={{ marginBottom: 12 }}>
+                    <select
+                      className="txt-input"
+                      style={{ width: '100%', marginBottom: 8 }}
+                      value={panelCheckTargetString}
+                      onChange={(e) => setPanelCheckTargetString(e.target.value)}
+                    >
+                      <option value="">Choose a string...</option>
+                      {stringNames.map((s) => (
+                        <option key={s} value={s}>{s} ({targetGroup && s === panelCheckTargetString ? existingWatts.toLocaleString() : stringGroups[s].reduce((sum, a) => sum + a.count * a.watt, 0).toLocaleString()}W already there)</option>
+                      ))}
+                    </select>
+                    <input
+                      className="txt-input" style={{ width: '100%' }} type="number" min="0" step="any"
+                      placeholder="Existing string's Voc, if known (optional - from when it was wired)"
+                      value={panelCheckExistingVoc}
+                      onChange={(e) => setPanelCheckExistingVoc(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 8 }}>
+                  <input className="txt-input" placeholder="Brand/model" value={panelCheckBrand} onChange={(e) => setPanelCheckBrand(e.target.value)} />
+                  <input className="txt-input" type="number" min="0" step="any" placeholder="Watts (each)" value={panelCheckWatt} onChange={(e) => setPanelCheckWatt(e.target.value)} />
+                  <input className="txt-input" type="number" min="0" step="1" placeholder="Count" value={panelCheckCount} onChange={(e) => setPanelCheckCount(e.target.value)} />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 14 }}>
+                  <input className="txt-input" type="number" min="0" step="any" placeholder="Voc (V, optional)" value={panelCheckVoc} onChange={(e) => setPanelCheckVoc(e.target.value)} />
+                  <input className="txt-input" type="number" min="0" step="any" placeholder="Isc (A, optional)" value={panelCheckIsc} onChange={(e) => setPanelCheckIsc(e.target.value)} />
+                </div>
+
+                {!canCompute ? (
+                  <div style={{ fontSize: 11, color: C.textFaint }}>
+                    Enter watts and count{panelCheckMode === 'add' ? ', and pick a string,' : ''} to see a result.
+                  </div>
+                ) : (
+                  <div style={{ background: C.panelAlt, border: `1px solid ${result.verdict === 'compatible' ? C.teal : C.coral}`, borderRadius: 12, padding: 14 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                      {result.verdict === 'compatible' ? <ShieldCheck size={16} color={C.teal} /> : <AlertTriangle size={16} color={C.coral} />}
+                      <span style={{ fontSize: 13, fontWeight: 800, color: result.verdict === 'compatible' ? C.teal : C.coral }}>
+                        {result.verdict === 'compatible' ? 'Looks compatible' : 'Not compatible as entered'}
+                      </span>
+                    </div>
+                    {result.checks.map((c, i) => (
+                      <div key={i} style={{ display: 'flex', gap: 8, padding: '5px 0', fontSize: 11.5, color: C.textSecondary, lineHeight: 1.5 }}>
+                        <span style={{ flexShrink: 0, color: c.ok ? C.teal : C.coral, fontWeight: 700 }}>{c.ok ? '✓' : '✗'}</span>
+                        <span><strong style={{ color: C.textPrimary }}>{c.label}:</strong> {c.detail}</span>
+                      </div>
+                    ))}
+                    <div style={{ fontSize: 11.5, color: C.textSecondary, lineHeight: 1.5, marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
+                      <strong style={{ color: C.textPrimary }}>Recommendation:</strong> {result.recommendation}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </AccordionSection>
+
         <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="connection-guide" title="Dongle connection guide" icon={<HelpCircle size={16} color={C.textSecondary} />} animationDelay="0.61s">
           <div style={{ fontSize: 12, color: C.textFaint, lineHeight: 1.5, marginBottom: 14 }}>
             Which of the four methods above to use, and how to get each one talking to Home Assistant for the first time.
@@ -6015,13 +6370,16 @@ export default function PowerDashboard() {
 
         <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="remote-access" title="Remote access" icon={<Globe size={16} color={C.textSecondary} />} animationDelay="0.66s">
           <div style={{ fontSize: 11, color: C.textFaint, lineHeight: 1.5, marginBottom: 14 }}>
-            Lets someone see a read-only view of this system from outside the home network - through
-            a Tailscale Funnel URL pointed at this add-on (set up in the guide below), reached at that
-            URL's <code>/remote</code> page. Nothing here changes how this Settings page itself works -
-            that stays open to anyone on your home network / Home Assistant, exactly as before. Each
-            person below signs in with a password and a 6-digit code from an authenticator app (Google
-            Authenticator, Authy, etc.), and can optionally add Face ID/Touch ID/Windows Hello afterwards
-            for a quicker unlock on one device. Sessions last 30 days.
+            Lets someone reach this system from outside the home network - through a Tailscale Funnel
+            URL pointed at this add-on (set up in the guide below), reached at that URL's <code>/remote</code> page.
+            Nothing here changes how this Settings page itself works - that stays open to anyone on
+            your home network / Home Assistant, exactly as before. Each person below signs in with a
+            password and a 6-digit code from an authenticator app (Google Authenticator, Authy, etc.),
+            and can optionally add Face ID/Touch ID/Windows Hello afterwards for a quicker unlock on
+            one device. Sessions last 30 days. <strong style={{ color: C.textSecondary }}>Admin</strong> gives
+            that person's remote sessions the same full access as being on the home network (viewing
+            and changing settings included); everyone else gets the read-only dashboard only - toggle
+            it per person below.
           </div>
 
           {remoteUsersLoading ? (
@@ -6042,6 +6400,18 @@ export default function PowerDashboard() {
                         <ShieldCheck size={13} color={C.teal} />
                       </span>
                     )}
+                    <button
+                      onClick={() => handleToggleRemoteAdmin(u.id, !u.isAdmin)}
+                      title={u.isAdmin ? 'Full access, same as the home network - click to make view-only' : 'Read-only /remote dashboard - click to grant full admin access'}
+                      style={{
+                        fontSize: 10, padding: '3px 8px', borderRadius: 6, cursor: 'pointer', fontWeight: 700,
+                        border: `1px solid ${u.isAdmin ? C.coral : C.border}`,
+                        background: u.isAdmin ? C.coralTint : 'transparent',
+                        color: u.isAdmin ? C.coral : C.textFaint,
+                      }}
+                    >
+                      {u.isAdmin ? 'Admin' : 'View only'}
+                    </button>
                     <button
                       onClick={() => handleDeleteRemotePerson(u.id)}
                       style={{
@@ -6658,7 +7028,9 @@ export default function PowerDashboard() {
         </>)}
 
         <div style={{ fontSize: 12, color: C.textFaint, textAlign: 'center', lineHeight: 1.6 }}>
-          Everything above is editable and saves automatically - add loads, adjust specs, or change arrays as your system evolves.
+          {activeTab === 'overview'
+            ? "Live numbers from your inverter - there's nothing to edit here, switch tabs above to adjust loads, specs, or arrays."
+            : 'Everything above is editable and saves automatically - add loads, adjust specs, or change arrays as your system evolves.'}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '4px 0 2px', opacity: 0.6 }}>
@@ -6668,6 +7040,26 @@ export default function PowerDashboard() {
             <circle cx="67" cy="36" r="9" fill="#C98A3D" />
           </svg>
           <span style={{ fontSize: 11, color: C.textFaint, letterSpacing: 0.2 }}>Palsoft Solar - {INVERTER_BRAND_META[inverterBrand].label} edition</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, padding: '2px 0 6px' }}>
+          {[
+            { key: 'linkedin', href: PALSOFT_LINKS.linkedin, Icon: Linkedin, label: 'LinkedIn' },
+            { key: 'github', href: PALSOFT_LINKS.github, Icon: Github, label: 'GitHub' },
+            { key: 'email', href: PALSOFT_LINKS.email, Icon: Mail, label: 'Email' },
+          ].filter((l) => l.href).map(({ key, href, Icon, label }) => (
+            <a
+              key={key}
+              href={href}
+              target={key === 'email' ? undefined : '_blank'}
+              rel={key === 'email' ? undefined : 'noreferrer'}
+              aria-label={label}
+              title={label}
+              style={{ display: 'inline-flex', color: C.textFaint, opacity: 0.75 }}
+            >
+              <Icon size={15} />
+            </a>
+          ))}
         </div>
       </div>
     </div>
