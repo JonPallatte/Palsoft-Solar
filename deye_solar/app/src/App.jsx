@@ -1392,6 +1392,9 @@ export default function PowerDashboard() {
   const [inverterConfigured, setInverterConfigured] = useState(false);
   const [inverterTesting, setInverterTesting] = useState(false);
   const [inverterTestResult, setInverterTestResult] = useState(null); // { raw, decoded } | { error }
+  // Feedback for "Save & use this connection" below - that save was silent before (it worked,
+  // but nothing on screen ever said so, which read as broken). { ok: true } | { ok: false } | null.
+  const [inverterSaveFeedback, setInverterSaveFeedback] = useState(null);
   // TEMPORARY diagnostic state (see scanLink2RegistersApi / the server.cjs route it calls).
   const [link2ScanRunning, setLink2ScanRunning] = useState(false);
   const [link2ScanResult, setLink2ScanResult] = useState(null); // { nonZero, registers, failures, scannedRange } | { error }
@@ -2187,10 +2190,14 @@ export default function PowerDashboard() {
     refreshRemoteUsers();
   }
 
-  // Fetches real switch/light entities for the appliance and automation dropdowns - live from
-  // HA, not a stale manual upload, so a newly added smart plug shows up next time this loads.
+  // Fetches real switch/light/sensor entities for the appliance and automation dropdowns, and
+  // for the Sonoff/eWeLink detector below - live from HA, not a stale manual upload, so a newly
+  // added smart plug shows up next time this loads. Independent of useLiveHa: that toggle is
+  // only about where the PV/battery/load numbers on Overview come from (this add-on's own
+  // dongle vs. HA entities as a fallback) - pulling in Sonoff plugs for load tracking is a
+  // separate thing and works the same way whether or not useLiveHa is on, as long as this
+  // add-on's own Home Assistant API access (homeassistant_api: true, always on) is available.
   useEffect(() => {
-    if (!useLiveHa) return;
     let cancelled = false;
     async function fetchEntities() {
       try {
@@ -2209,7 +2216,7 @@ export default function PowerDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [useLiveHa]);
+  }, []);
 
   useEffect(() => {
     if (!loaded) return;
@@ -4074,17 +4081,32 @@ export default function PowerDashboard() {
 
                 <button
                   onClick={async () => {
-                    await saveInverterConfigApi(inverterBrand, { configured: true });
+                    setInverterSaveFeedback(null);
+                    const result = await saveInverterConfigApi(inverterBrand, { configured: true });
+                    if (!result) {
+                      setInverterSaveFeedback({ ok: false });
+                      return;
+                    }
                     setInverterConfigured(true);
                     setHaConfig(autoFillFromDeyeSolar());
                     setHaPrefix('deye_solar');
                     setUseLiveHa(true);
                     setHaSetupDone(true);
+                    setInverterSaveFeedback({ ok: true });
+                    setTimeout(() => setInverterSaveFeedback((f) => (f && f.ok ? null : f)), 5000);
                   }}
                   style={{ fontSize: 13, padding: '8px 14px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, background: C.teal, color: C.bg }}
                 >
                   {isSetup ? 'Use this connection' : 'Save & use this connection'}
                 </button>
+                {inverterSaveFeedback && (
+                  <div style={{ marginTop: 10, fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, color: inverterSaveFeedback.ok ? C.teal : C.coral }}>
+                    {inverterSaveFeedback.ok ? <ShieldCheck size={14} /> : <AlertTriangle size={14} />}
+                    {inverterSaveFeedback.ok
+                      ? 'Saved - this connection is now live on the Overview tab.'
+                      : "Couldn't save - check this add-on's own connection (Settings page unreachable?) and try again."}
+                  </div>
+                )}
               </div>
             )}
 
@@ -4405,46 +4427,6 @@ export default function PowerDashboard() {
                 Save & hide this setup
               </button>
             </div>
-
-            {useLiveHa && (
-              <div style={{ marginTop: 16, paddingTop: 16, borderTop: `1px solid ${C.border}` }}>
-                <div style={{ fontSize: 12, color: C.textSecondary, marginBottom: 8 }}>Got Sonoff/eWeLink smart plugs?</div>
-                <button
-                  onClick={detectSonoffDevices}
-                  style={{ fontSize: 12, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.teal}`, background: C.tealTint, color: C.teal, cursor: 'pointer', fontWeight: 700, fontFamily: "'Manrope', sans-serif" }}
-                >
-                  Scan for devices
-                </button>
-
-                {detectedDevices.length > 0 && (
-                  <div style={{ marginTop: 10 }}>
-                    <div style={{ fontSize: 11, color: C.textFaint, marginBottom: 8 }}>
-                      Found {detectedDevices.length} - pick which ones are power loads worth tracking (not door sensors, cameras, etc.)
-                    </div>
-                    <div style={{ maxHeight: 220, overflowY: 'auto' }}>
-                      {detectedDevices.map((d) => (
-                        <label key={d.switchEntity} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 12, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={!!selectedDetected[d.switchEntity]}
-                            onChange={(e) => setSelectedDetected((p) => ({ ...p, [d.switchEntity]: e.target.checked }))}
-                          />
-                          <span style={{ flex: 1, color: C.textPrimary }}>{d.label}</span>
-                          <span style={{ color: d.powerEntity ? C.teal : C.textFaint, fontSize: 10 }}>{d.powerEntity ? 'has wattage' : 'switch only'}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <button
-                      onClick={addSelectedDetectedDevices}
-                      disabled={!Object.values(selectedDetected).some(Boolean)}
-                      style={{ marginTop: 10, fontSize: 12, padding: '7px 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, background: C.teal, color: C.bg, opacity: Object.values(selectedDetected).some(Boolean) ? 1 : 0.4 }}
-                    >
-                      Add selected as loads
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -5155,6 +5137,54 @@ export default function PowerDashboard() {
         </>)}
 
         {activeTab === 'loads' && (<>
+
+        <div className="card fade-card" style={{ animationDelay: '0.49s' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: C.textPrimary, marginBottom: 4 }}>Sonoff / eWeLink devices</div>
+          <div style={{ fontSize: 12, color: C.textSecondary, marginBottom: 10 }}>
+            Pulls in smart plugs and switches already set up in Home Assistant so they can be tracked as loads below - reads your HA entities directly, independent of the inverter dongle connection and of "Use live Home Assistant data" in Settings.
+          </div>
+          {switchEntities.length === 0 ? (
+            <div style={{ fontSize: 12, color: C.textFaint }}>No switch entities found yet. Make sure this add-on has been restarted at least once since Home Assistant API access was enabled, then reopen this tab.</div>
+          ) : (
+            <>
+              <button
+                onClick={detectSonoffDevices}
+                style={{ fontSize: 12, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.teal}`, background: C.tealTint, color: C.teal, cursor: 'pointer', fontWeight: 700, fontFamily: "'Manrope', sans-serif" }}
+              >
+                Scan for devices
+              </button>
+
+              {detectedDevices.length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ fontSize: 11, color: C.textFaint, marginBottom: 8 }}>
+                    Found {detectedDevices.length} - pick which ones are power loads worth tracking (not door sensors, cameras, etc.)
+                  </div>
+                  <div style={{ maxHeight: 220, overflowY: 'auto' }}>
+                    {detectedDevices.map((d) => (
+                      <label key={d.switchEntity} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 12, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={!!selectedDetected[d.switchEntity]}
+                          onChange={(e) => setSelectedDetected((p) => ({ ...p, [d.switchEntity]: e.target.checked }))}
+                        />
+                        <span style={{ flex: 1, color: C.textPrimary }}>{d.label}</span>
+                        <span style={{ color: d.powerEntity ? C.teal : C.textFaint, fontSize: 10 }}>{d.powerEntity ? 'has wattage' : 'switch only'}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    onClick={addSelectedDetectedDevices}
+                    disabled={!Object.values(selectedDetected).some(Boolean)}
+                    style={{ marginTop: 10, fontSize: 12, padding: '7px 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, background: C.teal, color: C.bg, opacity: Object.values(selectedDetected).some(Boolean) ? 1 : 0.4 }}
+                  >
+                    Add selected as loads
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
         <div className="card fade-card" style={{ animationDelay: '0.5s', padding: '8px 20px' }}>
           {Object.entries(appliances).map(([key, app], i) => {
             const Icon = ICONS[app.icon] || Plus;
@@ -5226,7 +5256,7 @@ export default function PowerDashboard() {
                   )}
                 </div>
 
-                {useLiveHa && (
+                {switchEntities.length > 0 && (
                   <div style={{ marginTop: 10, marginLeft: 42, padding: '10px 12px', background: C.panelAlt, borderRadius: 10 }}>
                     <div style={{ fontSize: 11, color: C.textFaint, marginBottom: 6 }}>Link to a real Home Assistant device</div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
