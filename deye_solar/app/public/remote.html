@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  Deye Solar - Remote access (read-only)
+  Deye Solar - Remote access
 
   Hand-written, no build step - this is NOT part of the React app (App.jsx) at all. It's served
   directly from the add-on's /remote route and talks only to the /api/remote/* endpoints, which
@@ -8,6 +8,11 @@
   "Remote access" section for why). Keeping this as one small, dependency-free file keeps the
   attack surface of "whatever a bare internet visitor can load" as small as possible - no bundler,
   no third-party CDN scripts, nothing beyond what the browser already has built in.
+
+  Read-only for most people, by design - but someone Jon has flagged as Admin in Settings skips
+  straight past this screen to the full app after logging in (see enterAdmin() below): their
+  session cookie also passes the main server-side gate at that point, so there's nothing for this
+  file itself to unlock - it just redirects.
 -->
 <html lang="en">
 <head>
@@ -227,6 +232,7 @@
     el('loginBtn').disabled = true;
     try {
       const data = await api('/api/remote/login', { name, password, code });
+      if (data.isAdmin) { enterAdmin(); return; }
       enterDashboard(data.name, { name, password, code });
     } catch (e) {
       showError('loginError', e.message);
@@ -254,6 +260,7 @@
         clientExtensionResults: assertion.getClientExtensionResults ? assertion.getClientExtensionResults() : {},
       };
       const data = await api('/api/remote/webauthn/login-verify', { name, response });
+      if (data.isAdmin) { enterAdmin(); return; }
       enterDashboard(data.name, null); // no password/code in memory - this device logged in with Face ID alone
     } catch (e) {
       showError('loginError', e.name === 'NotAllowedError' ? 'Cancelled or not recognised.' : e.message);
@@ -265,6 +272,14 @@
     el('faceIdDivider').classList.add('hidden');
     el('morePasswordLink').classList.add('hidden');
   });
+
+  // --- Admin: this person's remote_session cookie (just set by the login/webauthn call above)
+  // now also passes the server's main gate (see requireApiKeyUnlessIngress in server.cjs) - so
+  // the full app at "/" is already reachable for them, not just this read-only dashboard.
+  function enterAdmin() {
+    el('loginScreen').innerHTML = '<div style="text-align:center;padding:20px 0;color:var(--textSecondary);font-size:13px;">Signed in as admin - loading the full app...</div>';
+    location.href = '/';
+  }
 
   // --- Dashboard screen ---
   let pollTimer = null;

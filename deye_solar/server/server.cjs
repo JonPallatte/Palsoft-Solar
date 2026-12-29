@@ -682,7 +682,7 @@ function readLink2Registers(cfg, startAddr, count, timeoutMs = 5000, functionCod
 // on this model (see the comment above decodeLink2Registers for how these addresses were found and
 // confirmed).
 const LINK2_REGISTER_RANGES = [
-  { start: 84, count: 29 },  // 84-112: load today/total energy, PV total/today energy, PV1/PV2 voltage+current
+  { start: 70, count: 43 },  // 70-112: battery charge/discharge + grid import/export energy, load today/total energy, PV total/today energy, PV1/PV2 voltage+current
   { start: 150, count: 27 }, // 150-176: grid voltage, grid tie power (169), total/inverter power (173/175), total load power (176)
                               // - widened from 150-169 because 176 (loadPowerW) was being decoded but never actually
                               // polled, which is why Home/load always read 0 in the UI; see decodeLink2Registers.
@@ -1286,6 +1286,22 @@ function decodeLink2Registers(regs) {
   // computes these as V x I, so this does the same rather than reporting a register that isn't there.
   if (out.pv1VoltageV != null && out.pv1CurrentA != null) set('pv1PowerW', Math.round(out.pv1VoltageV * out.pv1CurrentA), 'high (computed V x I)');
   if (out.pv2VoltageV != null && out.pv2CurrentA != null) set('pv2PowerW', Math.round(out.pv2VoltageV * out.pv2CurrentA), 'high (computed V x I)');
+
+  // Battery and grid energy counters (0.1 kWh), from the standard Deye single-phase map and
+  // checked against a live SG02LP1 unit: today's charge + load roughly equals today's PV +
+  // import + discharge. These feed the Home Assistant Energy dashboard.
+  if (regs[70] != null) set('batteryChargeTodayKwh', regs[70] / 10, 'high');
+  if (regs[71] != null) set('batteryDischargeTodayKwh', regs[71] / 10, 'high');
+  const chargeTotal = u32(regs, 72, 73);
+  if (chargeTotal != null) set('batteryChargeTotalKwh', chargeTotal / 10, 'high');
+  const dischargeTotal = u32(regs, 74, 75);
+  if (dischargeTotal != null) set('batteryDischargeTotalKwh', dischargeTotal / 10, 'high');
+  if (regs[76] != null) set('gridImportTodayKwh', regs[76] / 10, 'high');
+  if (regs[77] != null) set('gridExportTodayKwh', regs[77] / 10, 'high');
+  const gridImportTotal = u32(regs, 78, 80); // 79 is grid frequency, so the two words are not adjacent
+  if (gridImportTotal != null) set('gridImportTotalKwh', gridImportTotal / 10, 'high');
+  const gridExportTotal = u32(regs, 81, 82);
+  if (gridExportTotal != null) set('gridExportTotalKwh', gridExportTotal / 10, 'high');
 
   if (regs[108] != null) set('pvEnergyTodayKwh', regs[108] / 10, 'high');
   if (regs[96] != null) set('pvEnergyTotalKwh', regs[96] / 10, 'high');

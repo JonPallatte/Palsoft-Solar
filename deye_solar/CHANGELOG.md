@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.13.20 - 2026-12-29
+
+- Link2 connection: battery charge/discharge energy and grid import/export energy are now read
+  from the inverter and published to Home Assistant
+  (`sensor.deye_solar_battery_charge_energy_today`, `..._battery_discharge_energy_today`,
+  `..._grid_import_energy_today`, `..._grid_export_energy_today`), so the Energy dashboard can use
+  them directly. (The sensors themselves were already wired up to publish - this fills in the
+  missing Link2 register read that feeds them.)
+- Add-on Store icon and logo updated - they were last touched when this add-on was still being
+  built from the Power Dashboard codebase, so `logo.png` still said "Power Dashboard" and
+  `icon.png` was running an older render of the mark than the one already shipping in the app's
+  own PWA icons. `icon.png` now matches that current mark; `logo.png` now carries the Palsoft
+  wordmark (the "P" toggle-switch mark and "Palsoft" text) instead of the app's own icon.
+- Remote access: logging in as an admin now actually takes you to the full app, not just the
+  read-only remote dashboard - the server-side part of this was already live, but the login
+  page's own redirect for an admin login never made it into a release until now.
+
 ## 0.13.19 - 2026-12-29
 
 - New: Loads & Automation now has a "Sonoff / eWeLink devices" card that scans your Home
