@@ -1,0 +1,10 @@
+# Node/build artifacts - never needed in the repo, and dist/node_modules bloat every clone
+deye_solar/app/node_modules/
+deye_solar/app/dist/
+
+# OS/editor cruft
+.DS_Store
+*.swp
+
+# Local-only zips kept outside the add-on folder while testing - not part of the add-on itself
+*.zip
