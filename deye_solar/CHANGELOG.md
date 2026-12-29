@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.19 - 2026-12-29
+
+- New: Loads & Automation now has a "Sonoff / eWeLink devices" card that scans your Home
+  Assistant entities directly and lets you pull in smart plugs/switches as tracked loads - works
+  on its own, whether or not "Use live Home Assistant data" is switched on elsewhere. (That
+  detector already existed, but was only ever shown once that separate live-data fallback was
+  turned on, which hid it from anyone using the dongle connection for their main numbers.)
+  Linking an individual load to a real HA device, and the "Turn on now" button, work the same way
+  now too.
+- "Save & use this connection" (Inverter connection, in setup and in Settings > System) now says
+  so: it previously saved and switched the dashboard to live data with no visible confirmation at
+  all, which read as broken even though it had worked. It now shows a clear success or failure
+  message right under the button.
+
 ## 0.13.17 - 2026-12-29
 
 - The footer's email icon (added in 0.13.16 but hidden until a real address was confirmed) is now
