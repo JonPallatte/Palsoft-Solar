@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, LabelList, Cell, Tooltip, AreaChart, Area, ReferenceLine } from 'recharts';
-import { Droplets, Shirt, UtensilsCrossed, Flame, Waves, CloudRain, Sun, Fish, Cloud, Plus, Trash2, SunDim, Settings, Home, BatteryMedium, Moon, Zap, CalendarDays, Upload, Activity, TrendingUp, Wallet, Tv, Fan, Lightbulb, Laptop, Car, Wind, Plug, AlertTriangle, ChevronDown, HelpCircle, Globe, Smartphone, ShieldCheck, Cpu, Github, Send, Linkedin, Mail } from 'lucide-react';
+import { Droplets, Shirt, UtensilsCrossed, Flame, Waves, CloudRain, Sun, Fish, Cloud, Plus, Trash2, SunDim, Settings, Home, BatteryMedium, Moon, Zap, CalendarDays, Upload, Activity, TrendingUp, Wallet, Tv, Fan, Lightbulb, Laptop, Car, Wind, Plug, AlertTriangle, ChevronDown, HelpCircle, Globe, Smartphone, ShieldCheck, Cpu, Github, Send, Linkedin, Mail, Camera, ScanText, Loader2, CheckCircle2, Receipt } from 'lucide-react';
 import * as XLSX from 'xlsx';
 
 // Replaces the original prototype's window.storage with the add-on's own backend, which persists
@@ -947,6 +947,185 @@ function AccordionSection({ id, title, icon, animationDelay, children, openSetti
   );
 }
 
+// Best-effort, heuristic-only date/amount sniffing out of OCR text - never treated as
+// authoritative. Date: tries ISO (yyyy-mm-dd), then a numeric dd/mm/yyyy (South African
+// convention, matching roiSettings' own locale assumption elsewhere in this app), then a
+// "15 Mar 2024" textual form, in that order, and normalizes whatever matches first to the
+// yyyy-mm-dd shape <input type="date"> expects. Amount: takes the LARGEST decimal-cents number
+// found (a receipt's grand total is usually the largest or last figure on it, bigger than any
+// per-item line above it) rather than the first. Both are just suggestions a person clicks to
+// accept - see FileCaptureOcr below.
+function extractDateGuess(text) {
+  if (!text) return null;
+  const iso = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const numeric = text.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})\b/);
+  if (numeric) {
+    const d = numeric[1].padStart(2, '0');
+    const m = numeric[2].padStart(2, '0');
+    let y = numeric[3];
+    if (y.length === 2) y = `20${y}`;
+    if (Number(d) <= 31 && Number(m) <= 12) return `${y}-${m}-${d}`;
+  }
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const textual = text.match(/\b(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{2,4})\b/);
+  if (textual) {
+    const mm = MONTHS[textual[2].slice(0, 3).toLowerCase()];
+    if (mm) {
+      let y = textual[3];
+      if (y.length === 2) y = `20${y}`;
+      return `${y}-${String(mm).padStart(2, '0')}-${textual[1].padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function extractAmountGuess(text) {
+  if (!text) return null;
+  // Lookbehind/lookahead instead of \b on both ends: \b fails right after a currency letter
+  // glued to the digits with no space ("R1,127.00" - R and 1 are both word characters, so \b
+  // doesn't hold between them), which would otherwise silently skip straight to the amount's
+  // own thousands group ("127.00") and miss the real total. Excluding digit/comma/dot before
+  // the match (rather than any non-word char) still stops a match starting mid-number.
+  const matches = [...text.matchAll(/(?<![\d,.])(\d{1,3}(?:[ ,]\d{3})*\.\d{2})(?!\d)/g)];
+  let best = null;
+  let bestVal = -1;
+  for (const m of matches) {
+    const val = parseFloat(m[1].replace(/[ ,]/g, ''));
+    if (!Number.isNaN(val) && val > bestVal) {
+      bestVal = val;
+      best = val.toFixed(2);
+    }
+  }
+  return best;
+}
+
+// Shared camera/file capture + optional OCR text-read, used by both the Warranty and Bills
+// accordion sections below. "Take photo" uses capture="environment" so a phone browser opens
+// its camera directly instead of a file picker; "Choose file" has no capture attribute, for
+// picking an existing photo or PDF. The OCR button only appears for image files - tesseract.js
+// does not read PDFs - and tesseract.js itself is dynamically imported only when actually used,
+// so it doesn't add to the main bundle for the (likely common) case nobody scans anything.
+// Extracted text is always shown as-is, never silently applied - the date/amount "use it"
+// buttons are the only way a scan can reach a form field, and the person has to click them.
+// MUST stay at module scope - same reconciliation-identity reason as AccordionSection above.
+function FileCaptureOcr({ C, file, onFileChange, accept, onDateSuggestion, onAmountSuggestion }) {
+  const [ocrStatus, setOcrStatus] = useState('idle'); // idle | running | done | error
+  const [ocrText, setOcrText] = useState('');
+  const [ocrError, setOcrError] = useState('');
+  const [dateGuess, setDateGuess] = useState(null);
+  const [amountGuess, setAmountGuess] = useState(null);
+
+  useEffect(() => {
+    setOcrStatus('idle');
+    setOcrText('');
+    setOcrError('');
+    setDateGuess(null);
+    setAmountGuess(null);
+  }, [file]);
+
+  const isImage = !!(file && file.type && file.type.startsWith('image/'));
+
+  async function runOcr() {
+    if (!file || !isImage) return;
+    setOcrStatus('running');
+    setOcrError('');
+    try {
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('eng');
+      const { data } = await worker.recognize(file);
+      await worker.terminate();
+      const text = ((data && data.text) || '').trim();
+      setOcrText(text);
+      setDateGuess(extractDateGuess(text));
+      setAmountGuess(onAmountSuggestion ? extractAmountGuess(text) : null);
+      setOcrStatus('done');
+    } catch (e) {
+      setOcrError(`Could not read text from this image: ${e.message}`);
+      setOcrStatus('error');
+    }
+  }
+
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <label style={{ fontSize: 12, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.panelAlt, color: C.textSecondary, cursor: 'pointer', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Camera size={13} />
+          Take photo
+          <input
+            type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+            onChange={(e) => onFileChange(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
+          />
+        </label>
+        <label style={{ fontSize: 12, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.panelAlt, color: C.textSecondary, cursor: 'pointer', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Upload size={13} />
+          {file ? 'Change file' : 'Choose file'}
+          <input
+            type="file" accept={accept} style={{ display: 'none' }}
+            onChange={(e) => onFileChange(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
+          />
+        </label>
+        {file && <span style={{ fontSize: 11, color: C.textFaint }}>{file.name}</span>}
+        {isImage && (
+          <button
+            type="button"
+            onClick={runOcr}
+            disabled={ocrStatus === 'running'}
+            style={{ fontSize: 11, padding: '6px 11px', borderRadius: 8, border: `1px solid ${C.teal}`, background: 'none', color: C.teal, cursor: ocrStatus === 'running' ? 'default' : 'pointer', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, opacity: ocrStatus === 'running' ? 0.6 : 1 }}
+          >
+            {ocrStatus === 'running' ? <Loader2 size={12} className="spin-icon" /> : <ScanText size={12} />}
+            {ocrStatus === 'running' ? 'Reading photo...' : 'Scan for text (OCR)'}
+          </button>
+        )}
+      </div>
+
+      {file && !isImage && (
+        <div style={{ fontSize: 10, color: C.textFaint, marginTop: 6 }}>
+          OCR only works on photos, not PDFs - this file will just be attached as-is.
+        </div>
+      )}
+
+      {ocrError && <div style={{ fontSize: 11, color: C.coral, marginTop: 8 }}>{ocrError}</div>}
+
+      {ocrStatus === 'done' && (
+        <div style={{ marginTop: 10, background: C.panelAlt, borderRadius: 10, padding: 10 }}>
+          <div style={{ fontSize: 10, color: C.textFaint, marginBottom: 6 }}>
+            Best-effort text read from the photo - often partly garbled, so check it against the original rather than relying on it outright:
+          </div>
+          <textarea
+            readOnly value={ocrText || '(no text found)'}
+            style={{ width: '100%', minHeight: 60, maxHeight: 120, fontSize: 11, fontFamily: "'JetBrains Mono', monospace", color: C.textSecondary, background: 'none', border: `1px solid ${C.border}`, borderRadius: 6, padding: 8, resize: 'vertical' }}
+          />
+          {(dateGuess || amountGuess) && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+              {dateGuess && (
+                <button
+                  type="button"
+                  onClick={() => onDateSuggestion && onDateSuggestion(dateGuess)}
+                  style={{ fontSize: 11, padding: '5px 10px', borderRadius: 7, border: `1px solid ${C.teal}`, background: C.tealTint, color: C.teal, cursor: 'pointer', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <CheckCircle2 size={12} />
+                  Looks like date {dateGuess} - use it
+                </button>
+              )}
+              {amountGuess && onAmountSuggestion && (
+                <button
+                  type="button"
+                  onClick={() => onAmountSuggestion(amountGuess)}
+                  style={{ fontSize: 11, padding: '5px 10px', borderRadius: 7, border: `1px solid ${C.teal}`, background: C.tealTint, color: C.teal, cursor: 'pointer', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <CheckCircle2 size={12} />
+                  Looks like amount R{amountGuess} - use it
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function downloadCsv(filename, rows) {
   const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
@@ -1356,6 +1535,20 @@ const WARRANTY_CATEGORIES = [
 
 const WARRANTY_FORM_DEFAULT = { category: 'inverter', label: '', serialNumber: '', purchaseDate: '', seller: '', notes: '' };
 
+// Neutral record-keeping labels only - not a claim about what SARS accepts as deductible or
+// how to categorise expenses for tax purposes. This is just a photo/paper-trail keeper so a
+// bill isn't lost before tax time; any actual tax treatment is between the user and SARS/their
+// accountant.
+const BILLS_CATEGORIES = [
+  { id: 'electricity', label: 'Electricity' },
+  { id: 'municipal', label: 'Municipal / rates' },
+  { id: 'maintenance', label: 'Maintenance / repairs' },
+  { id: 'insurance', label: 'Insurance' },
+  { id: 'other', label: 'Other' },
+];
+
+const BILLS_FORM_DEFAULT = { category: 'electricity', vendor: '', amount: '', billDate: '', notes: '' };
+
 // Parses a monthly PV export ("Multi Column Chart Data" style: a Month column plus an
 // E_pv_all(kWh)-style column). Works across sheets in case the export splits years.
 // Parses a "Multi Column Chart Data" style Luxpower export with per-string monthly columns
@@ -1449,6 +1642,13 @@ export default function PowerDashboard() {
   const [warrantyEditingId, setWarrantyEditingId] = useState(null);
   const [warrantySaving, setWarrantySaving] = useState(false);
   const [warrantyError, setWarrantyError] = useState('');
+
+  const [billsItems, setBillsItems] = useState([]);
+  const [billsForm, setBillsForm] = useState(BILLS_FORM_DEFAULT);
+  const [billsPendingFile, setBillsPendingFile] = useState(null); // File object, not yet uploaded
+  const [billsEditingId, setBillsEditingId] = useState(null);
+  const [billsSaving, setBillsSaving] = useState(false);
+  const [billsError, setBillsError] = useState('');
   const [soc, setSoc] = useState(50);
   const [rainDay, setRainDay] = useState(false);
   const [appliances, setAppliances] = useState(DEFAULT_APPLIANCES);
@@ -1741,7 +1941,10 @@ export default function PowerDashboard() {
       } catch (e) {}
       try {
         const resTab = await storage.get('active-tab');
-        if (resTab && resTab.value) setActiveTab(resTab.value);
+        // 'warranty' was its own top-level tab before 0.13.22 - it now lives inside System
+        // settings, so anyone upgrading with that tab remembered as active gets sent to System
+        // instead of landing on a now-nonexistent tab with a blank content area.
+        if (resTab && resTab.value) setActiveTab(resTab.value === 'warranty' ? 'system' : resTab.value);
       } catch (e) {}
       try {
         const resTok = await storage.get('eskom-token');
@@ -1834,6 +2037,10 @@ export default function PowerDashboard() {
       try {
         const res = await fetch('api/warranty/items');
         if (res.ok) setWarrantyItems(await res.json());
+      } catch (e) {}
+      try {
+        const res = await fetch('api/bills/items');
+        if (res.ok) setBillsItems(await res.json());
       } catch (e) {}
       setLoaded(true);
     }
@@ -2748,6 +2955,89 @@ export default function PowerDashboard() {
     try {
       const res = await fetch(`api/warranty/items/${id}`, { method: 'DELETE' });
       if (res.ok) setWarrantyItems((prev) => prev.filter((i) => i.id !== id));
+    } catch (e) {}
+  }
+
+  function resetBillsForm() {
+    setBillsForm(BILLS_FORM_DEFAULT);
+    setBillsPendingFile(null);
+    setBillsEditingId(null);
+    setBillsError('');
+  }
+
+  function startEditBillsItem(item) {
+    setBillsEditingId(item.id);
+    setBillsForm({
+      category: item.category, vendor: item.vendor, amount: item.amount || '',
+      billDate: item.billDate || '', notes: item.notes || '',
+    });
+    setBillsPendingFile(null);
+    setBillsError('');
+  }
+
+  async function submitBillsForm() {
+    if (!billsForm.vendor.trim()) {
+      setBillsError('Give this bill a vendor/description (e.g. "City Power - Nov 2026").');
+      return;
+    }
+    setBillsSaving(true);
+    setBillsError('');
+    try {
+      const body = { ...billsForm };
+      if (billsPendingFile) {
+        if (billsPendingFile.size > 15 * 1024 * 1024) {
+          setBillsError('That file is over 15MB - try a smaller photo or a compressed PDF.');
+          setBillsSaving(false);
+          return;
+        }
+        body.fileBase64 = await readFileAsBase64(billsPendingFile);
+        body.fileMime = billsPendingFile.type;
+        body.originalFileName = billsPendingFile.name;
+      }
+      const url = billsEditingId ? `api/bills/items/${billsEditingId}` : 'api/bills/items';
+      const res = await fetch(url, {
+        method: billsEditingId ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        setBillsError(result.error || `Save failed (${res.status})`);
+        setBillsSaving(false);
+        return;
+      }
+      if (billsEditingId) {
+        setBillsItems((prev) => prev.map((i) => (i.id === billsEditingId ? result : i)));
+      } else {
+        setBillsItems((prev) => [...prev, result]);
+      }
+      resetBillsForm();
+    } catch (e) {
+      setBillsError(`Could not save: ${e.message}`);
+    }
+    setBillsSaving(false);
+  }
+
+  async function removeBillsFile(item) {
+    setBillsSaving(true);
+    try {
+      const res = await fetch(`api/bills/items/${item.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ removeFile: true }),
+      });
+      if (res.ok) {
+        const result = await res.json();
+        setBillsItems((prev) => prev.map((i) => (i.id === item.id ? result : i)));
+      }
+    } catch (e) {}
+    setBillsSaving(false);
+  }
+
+  async function deleteBillsItem(id) {
+    try {
+      const res = await fetch(`api/bills/items/${id}`, { method: 'DELETE' });
+      if (res.ok) setBillsItems((prev) => prev.filter((i) => i.id !== id));
     } catch (e) {}
   }
 
@@ -4178,6 +4468,8 @@ export default function PowerDashboard() {
         @keyframes flowdash { to { stroke-dashoffset: -16; } }
         @keyframes pulseGlow { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(1.08); } }
         @keyframes fadeInUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .spin-icon { animation: spin 0.9s linear infinite; transform-box: fill-box; transform-origin: center; }
         .flowline { stroke-dasharray: 4 6; animation: flowdash 0.8s linear infinite; }
         .flowline-off { stroke-dasharray: 4 6; opacity: 0.25; }
         .pulse-node { animation: pulseGlow 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
@@ -4261,7 +4553,6 @@ export default function PowerDashboard() {
             { id: 'battery', label: 'Battery & Flow' },
             { id: 'forecast', label: 'Generation & Forecast' },
             { id: 'loads', label: 'Loads & Automation' },
-            { id: 'warranty', label: 'Warranty' },
             { id: 'system', label: 'System' },
           ].map((tab) => (
             <button
@@ -5577,175 +5868,6 @@ export default function PowerDashboard() {
 
         </>)}
 
-        {activeTab === 'warranty' && (<>
-        <div className="card fade-card" style={{ animationDelay: '0.1s', padding: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <Wallet size={16} color={C.textSecondary} />
-            <div style={{ fontSize: 13, fontWeight: 700, color: C.textPrimary }}>Warranty records</div>
-          </div>
-          <div style={{ fontSize: 12, color: C.textFaint, lineHeight: 1.5, marginBottom: 16 }}>
-            Receipts and serial numbers for your inverter, battery, panels and dongle, kept here so a warranty claim
-            doesn't depend on finding a paper receipt or an old email years later. Stored server-side under this add-on's
-            own data folder - survives add-on restarts and updates the same way the rest of this app's historical data does.
-          </div>
-
-          {warrantyItems.length === 0 && (
-            <div style={{ fontSize: 12, color: C.textFaint, padding: '12px 0', marginBottom: 8 }}>
-              No warranty records yet - add your first one below.
-            </div>
-          )}
-
-          {warrantyItems.length > 0 && (
-            <div style={{ marginBottom: 20 }}>
-              {warrantyItems.map((item) => (
-                <div key={item.id} style={{ background: C.panelAlt, borderRadius: 14, padding: 14, marginBottom: 10 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 10, fontWeight: 700, color: C.teal, background: C.tealTint, borderRadius: 6, padding: '2px 7px', textTransform: 'uppercase', letterSpacing: 0.3 }}>
-                          {WARRANTY_CATEGORIES.find((c) => c.id === item.category)?.label || item.category}
-                        </span>
-                        <span style={{ fontSize: 14, fontWeight: 700, color: C.textPrimary }}>{item.label}</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: C.textSecondary, marginTop: 6, lineHeight: 1.6 }}>
-                        {item.serialNumber && <div>Serial: <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{item.serialNumber}</span></div>}
-                        {item.purchaseDate && <div>Purchased: {item.purchaseDate}</div>}
-                        {item.seller && <div>Seller: {item.seller}</div>}
-                        {item.notes && <div style={{ color: C.textFaint, marginTop: 2 }}>{item.notes}</div>}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                      <button
-                        onClick={() => startEditWarrantyItem(item)}
-                        style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'none', color: C.textSecondary, cursor: 'pointer', fontWeight: 700 }}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => deleteWarrantyItem(item.id)}
-                        style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: `1px solid ${C.coral}`, background: 'none', color: C.coral, cursor: 'pointer' }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {item.file ? (
-                      <>
-                        <a
-                          href={`api/warranty/files/${item.file.storedName}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ fontSize: 11, color: C.teal, fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}
-                        >
-                          <Upload size={12} />
-                          {item.file.originalFileName || 'View receipt'}
-                        </a>
-                        <button
-                          onClick={() => removeWarrantyFile(item)}
-                          disabled={warrantySaving}
-                          style={{ fontSize: 10, padding: 0, border: 'none', background: 'none', color: C.textFaint, cursor: 'pointer', textDecoration: 'underline' }}
-                        >
-                          remove file
-                        </button>
-                      </>
-                    ) : (
-                      <span style={{ fontSize: 11, color: C.textFaint }}>No receipt attached</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 16 }}>
-            <div style={{ fontSize: 12, color: C.textSecondary, fontWeight: 700, marginBottom: 10 }}>
-              {warrantyEditingId ? 'Edit record' : 'Add a record'}
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-              {WARRANTY_CATEGORIES.map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setWarrantyForm((p) => ({ ...p, category: c.id }))}
-                  style={{
-                    fontSize: 12, padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontWeight: 700,
-                    border: `1px solid ${warrantyForm.category === c.id ? C.teal : C.border}`,
-                    background: warrantyForm.category === c.id ? C.tealTint : 'none',
-                    color: warrantyForm.category === c.id ? C.teal : C.textSecondary,
-                  }}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-              <input
-                className="txt-input" style={{ flex: 2, minWidth: 160 }} placeholder="Name (e.g. Deye SUN-12K inverter)"
-                value={warrantyForm.label} onChange={(e) => setWarrantyForm((p) => ({ ...p, label: e.target.value }))}
-              />
-              <input
-                className="txt-input" style={{ flex: 1, minWidth: 140 }} placeholder="Serial number"
-                value={warrantyForm.serialNumber} onChange={(e) => setWarrantyForm((p) => ({ ...p, serialNumber: e.target.value }))}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-              <input
-                className="txt-input" type="date" style={{ flex: 1, minWidth: 140 }}
-                value={warrantyForm.purchaseDate} onChange={(e) => setWarrantyForm((p) => ({ ...p, purchaseDate: e.target.value }))}
-              />
-              <input
-                className="txt-input" style={{ flex: 1, minWidth: 140 }} placeholder="Seller / reseller"
-                value={warrantyForm.seller} onChange={(e) => setWarrantyForm((p) => ({ ...p, seller: e.target.value }))}
-              />
-            </div>
-            <textarea
-              className="txt-input" style={{ width: '100%', minHeight: 50, marginBottom: 10, fontFamily: "'Manrope', sans-serif", resize: 'vertical' }}
-              placeholder="Notes (e.g. warranty registration reference, COC number...)"
-              value={warrantyForm.notes} onChange={(e) => setWarrantyForm((p) => ({ ...p, notes: e.target.value }))}
-            />
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-              <label
-                style={{ fontSize: 12, padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.border}`, background: C.panelAlt, color: C.textSecondary, cursor: 'pointer', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              >
-                <Upload size={13} />
-                {warrantyPendingFile ? 'Change file' : 'Attach receipt (photo or PDF)'}
-                <input
-                  type="file" accept="image/jpeg,image/png,image/heic,image/webp,application/pdf" style={{ display: 'none' }}
-                  onChange={(e) => setWarrantyPendingFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
-                />
-              </label>
-              {warrantyPendingFile && <span style={{ fontSize: 11, color: C.textFaint }}>{warrantyPendingFile.name}</span>}
-            </div>
-
-            {warrantyError && (
-              <div style={{ fontSize: 11, color: C.coral, marginBottom: 10 }}>{warrantyError}</div>
-            )}
-
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                onClick={submitWarrantyForm}
-                disabled={warrantySaving}
-                style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: 'none', cursor: warrantySaving ? 'default' : 'pointer', fontWeight: 700, background: C.teal, color: C.bg, opacity: warrantySaving ? 0.6 : 1 }}
-              >
-                {warrantySaving ? 'Saving...' : warrantyEditingId ? 'Save changes' : 'Add record'}
-              </button>
-              {warrantyEditingId && (
-                <button
-                  onClick={resetWarrantyForm}
-                  style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'none', color: C.textSecondary, cursor: 'pointer', fontWeight: 700 }}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-        </>)}
-
         {activeTab === 'system' && (<>
         <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="appearance" title="Appearance" icon={<SunDim size={16} color={C.textSecondary} />} animationDelay="0.55s">
           <div style={{ fontSize: 11, fontWeight: 700, color: C.textFaint, marginBottom: 8 }}>Color mode</div>
@@ -7028,6 +7150,316 @@ export default function PowerDashboard() {
             "Find replacement price" opens a Google search built from the item's description - useful for a quick current-price check, not a guaranteed match.
             The CSV download lists every item with date, cost, and per-unit price for insurance documentation or a lightning/theft claim - keep it somewhere safe alongside your policy.
             The import above reads that same CSV shape back in (matched by date + description + cost, so importing the same file twice never duplicates anything) - useful for restoring a register from a saved CSV, or bringing one in from elsewhere. It can't recover the per-watt/per-kWh capacity figures the CSV itself doesn't carry unless the description states them plainly (e.g. "620W" or "5.5kWh") - add those by hand afterwards if a row needs one and the text didn't have it.
+          </div>
+        </AccordionSection>
+
+        <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="warranty" title="Warranty" icon={<Wallet size={16} color={C.textSecondary} />} animationDelay="0.735s">
+          <div style={{ fontSize: 12, color: C.textFaint, lineHeight: 1.5, marginBottom: 16, marginTop: 12 }}>
+            Receipts and serial numbers for your inverter, battery, panels and dongle, kept here so a warranty claim
+            doesn't depend on finding a paper receipt or an old email years later. Stored server-side under this add-on's
+            own data folder - survives add-on restarts and updates the same way the rest of this app's historical data does.
+          </div>
+
+          {warrantyItems.length === 0 && (
+            <div style={{ fontSize: 12, color: C.textFaint, padding: '12px 0', marginBottom: 8 }}>
+              No warranty records yet - add your first one below.
+            </div>
+          )}
+
+          {warrantyItems.length > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              {warrantyItems.map((item) => (
+                <div key={item.id} style={{ background: C.panelAlt, borderRadius: 14, padding: 14, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 10, fontWeight: 700, color: C.teal, background: C.tealTint, borderRadius: 6, padding: '2px 7px', textTransform: 'uppercase', letterSpacing: 0.3 }}>
+                          {WARRANTY_CATEGORIES.find((c) => c.id === item.category)?.label || item.category}
+                        </span>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: C.textPrimary }}>{item.label}</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: C.textSecondary, marginTop: 6, lineHeight: 1.6 }}>
+                        {item.serialNumber && <div>Serial: <span style={{ fontFamily: "'JetBrains Mono', monospace" }}>{item.serialNumber}</span></div>}
+                        {item.purchaseDate && <div>Purchased: {item.purchaseDate}</div>}
+                        {item.seller && <div>Seller: {item.seller}</div>}
+                        {item.notes && <div style={{ color: C.textFaint, marginTop: 2 }}>{item.notes}</div>}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button
+                        onClick={() => startEditWarrantyItem(item)}
+                        style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'none', color: C.textSecondary, cursor: 'pointer', fontWeight: 700 }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => deleteWarrantyItem(item.id)}
+                        style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: `1px solid ${C.coral}`, background: 'none', color: C.coral, cursor: 'pointer' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {item.file ? (
+                      <>
+                        <a
+                          href={`api/warranty/files/${item.file.storedName}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 11, color: C.teal, fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}
+                        >
+                          <Upload size={12} />
+                          {item.file.originalFileName || 'View receipt'}
+                        </a>
+                        <button
+                          onClick={() => removeWarrantyFile(item)}
+                          disabled={warrantySaving}
+                          style={{ fontSize: 10, padding: 0, border: 'none', background: 'none', color: C.textFaint, cursor: 'pointer', textDecoration: 'underline' }}
+                        >
+                          remove file
+                        </button>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: 11, color: C.textFaint }}>No receipt attached</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 16 }}>
+            <div style={{ fontSize: 12, color: C.textSecondary, fontWeight: 700, marginBottom: 10 }}>
+              {warrantyEditingId ? 'Edit record' : 'Add a record'}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+              {WARRANTY_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setWarrantyForm((p) => ({ ...p, category: c.id }))}
+                  style={{
+                    fontSize: 12, padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontWeight: 700,
+                    border: `1px solid ${warrantyForm.category === c.id ? C.teal : C.border}`,
+                    background: warrantyForm.category === c.id ? C.tealTint : 'none',
+                    color: warrantyForm.category === c.id ? C.teal : C.textSecondary,
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <input
+                className="txt-input" style={{ flex: 2, minWidth: 160 }} placeholder="Name (e.g. Deye SUN-12K inverter)"
+                value={warrantyForm.label} onChange={(e) => setWarrantyForm((p) => ({ ...p, label: e.target.value }))}
+              />
+              <input
+                className="txt-input" style={{ flex: 1, minWidth: 140 }} placeholder="Serial number"
+                value={warrantyForm.serialNumber} onChange={(e) => setWarrantyForm((p) => ({ ...p, serialNumber: e.target.value }))}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <input
+                className="txt-input" type="date" style={{ flex: 1, minWidth: 140 }}
+                value={warrantyForm.purchaseDate} onChange={(e) => setWarrantyForm((p) => ({ ...p, purchaseDate: e.target.value }))}
+              />
+              <input
+                className="txt-input" style={{ flex: 1, minWidth: 140 }} placeholder="Seller / reseller"
+                value={warrantyForm.seller} onChange={(e) => setWarrantyForm((p) => ({ ...p, seller: e.target.value }))}
+              />
+            </div>
+            <textarea
+              className="txt-input" style={{ width: '100%', minHeight: 50, marginBottom: 10, fontFamily: "'Manrope', sans-serif", resize: 'vertical' }}
+              placeholder="Notes (e.g. warranty registration reference, COC number...)"
+              value={warrantyForm.notes} onChange={(e) => setWarrantyForm((p) => ({ ...p, notes: e.target.value }))}
+            />
+
+            <FileCaptureOcr
+              C={C}
+              file={warrantyPendingFile}
+              onFileChange={setWarrantyPendingFile}
+              accept="image/jpeg,image/png,image/heic,image/webp,application/pdf"
+              onDateSuggestion={(d) => setWarrantyForm((p) => ({ ...p, purchaseDate: d }))}
+            />
+
+            {warrantyError && (
+              <div style={{ fontSize: 11, color: C.coral, marginBottom: 10 }}>{warrantyError}</div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={submitWarrantyForm}
+                disabled={warrantySaving}
+                style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: 'none', cursor: warrantySaving ? 'default' : 'pointer', fontWeight: 700, background: C.teal, color: C.bg, opacity: warrantySaving ? 0.6 : 1 }}
+              >
+                {warrantySaving ? 'Saving...' : warrantyEditingId ? 'Save changes' : 'Add record'}
+              </button>
+              {warrantyEditingId && (
+                <button
+                  onClick={resetWarrantyForm}
+                  style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'none', color: C.textSecondary, cursor: 'pointer', fontWeight: 700 }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </div>
+        </AccordionSection>
+
+        <AccordionSection openSettingsSection={openSettingsSection} setOpenSettingsSection={setOpenSettingsSection} C={C} id="bills" title="Bills" icon={<Receipt size={16} color={C.textSecondary} />} animationDelay="0.74s">
+          <div style={{ fontSize: 12, color: C.textFaint, lineHeight: 1.5, marginBottom: 16, marginTop: 12 }}>
+            A running photo record of electricity, municipal and other home bills, kept together so they're easy to hand
+            to SARS or an accountant at tax time. This add-on just stores what you photograph or attach here - it has no
+            knowledge of tax rules or what counts as deductible, so treat the category labels as filing labels, not tax advice.
+          </div>
+
+          {billsItems.length === 0 && (
+            <div style={{ fontSize: 12, color: C.textFaint, padding: '12px 0', marginBottom: 8 }}>
+              No bills captured yet - add your first one below.
+            </div>
+          )}
+
+          {billsItems.length > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              {billsItems.map((item) => (
+                <div key={item.id} style={{ background: C.panelAlt, borderRadius: 14, padding: 14, marginBottom: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 10, fontWeight: 700, color: C.teal, background: C.tealTint, borderRadius: 6, padding: '2px 7px', textTransform: 'uppercase', letterSpacing: 0.3 }}>
+                          {BILLS_CATEGORIES.find((c) => c.id === item.category)?.label || item.category}
+                        </span>
+                        <span style={{ fontSize: 14, fontWeight: 700, color: C.textPrimary }}>{item.vendor}</span>
+                      </div>
+                      <div style={{ fontSize: 11, color: C.textSecondary, marginTop: 6, lineHeight: 1.6 }}>
+                        {item.amount && <div>Amount: {roiSettings.currency}{Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>}
+                        {item.billDate && <div>Date: {item.billDate}</div>}
+                        {item.notes && <div style={{ color: C.textFaint, marginTop: 2 }}>{item.notes}</div>}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button
+                        onClick={() => startEditBillsItem(item)}
+                        style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: `1px solid ${C.border}`, background: 'none', color: C.textSecondary, cursor: 'pointer', fontWeight: 700 }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => deleteBillsItem(item.id)}
+                        style={{ fontSize: 11, padding: '5px 9px', borderRadius: 7, border: `1px solid ${C.coral}`, background: 'none', color: C.coral, cursor: 'pointer' }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {item.file ? (
+                      <>
+                        <a
+                          href={`api/bills/files/${item.file.storedName}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 11, color: C.teal, fontWeight: 700, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}
+                        >
+                          <Upload size={12} />
+                          {item.file.originalFileName || 'View bill'}
+                        </a>
+                        <button
+                          onClick={() => removeBillsFile(item)}
+                          disabled={billsSaving}
+                          style={{ fontSize: 10, padding: 0, border: 'none', background: 'none', color: C.textFaint, cursor: 'pointer', textDecoration: 'underline' }}
+                        >
+                          remove file
+                        </button>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: 11, color: C.textFaint }}>No photo/file attached</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 16 }}>
+            <div style={{ fontSize: 12, color: C.textSecondary, fontWeight: 700, marginBottom: 10 }}>
+              {billsEditingId ? 'Edit bill' : 'Add a bill'}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+              {BILLS_CATEGORIES.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setBillsForm((p) => ({ ...p, category: c.id }))}
+                  style={{
+                    fontSize: 12, padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontWeight: 700,
+                    border: `1px solid ${billsForm.category === c.id ? C.teal : C.border}`,
+                    background: billsForm.category === c.id ? C.tealTint : 'none',
+                    color: billsForm.category === c.id ? C.teal : C.textSecondary,
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <input
+                className="txt-input" style={{ flex: 2, minWidth: 160 }} placeholder="Vendor / description (e.g. City Power - November 2026)"
+                value={billsForm.vendor} onChange={(e) => setBillsForm((p) => ({ ...p, vendor: e.target.value }))}
+              />
+              <input
+                className="txt-input" style={{ flex: 1, minWidth: 120 }} placeholder={`Amount (${roiSettings.currency})`}
+                value={billsForm.amount} onChange={(e) => setBillsForm((p) => ({ ...p, amount: e.target.value }))}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <input
+                className="txt-input" type="date" style={{ flex: 1, minWidth: 140 }}
+                value={billsForm.billDate} onChange={(e) => setBillsForm((p) => ({ ...p, billDate: e.target.value }))}
+              />
+            </div>
+            <textarea
+              className="txt-input" style={{ width: '100%', minHeight: 50, marginBottom: 10, fontFamily: "'Manrope', sans-serif", resize: 'vertical' }}
+              placeholder="Notes"
+              value={billsForm.notes} onChange={(e) => setBillsForm((p) => ({ ...p, notes: e.target.value }))}
+            />
+
+            <FileCaptureOcr
+              C={C}
+              file={billsPendingFile}
+              onFileChange={setBillsPendingFile}
+              accept="image/jpeg,image/png,image/heic,image/webp,application/pdf"
+              onDateSuggestion={(d) => setBillsForm((p) => ({ ...p, billDate: d }))}
+              onAmountSuggestion={(a) => setBillsForm((p) => ({ ...p, amount: a }))}
+            />
+
+            {billsError && (
+              <div style={{ fontSize: 11, color: C.coral, marginBottom: 10 }}>{billsError}</div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={submitBillsForm}
+                disabled={billsSaving}
+                style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: 'none', cursor: billsSaving ? 'default' : 'pointer', fontWeight: 700, background: C.teal, color: C.bg, opacity: billsSaving ? 0.6 : 1 }}
+              >
+                {billsSaving ? 'Saving...' : billsEditingId ? 'Save changes' : 'Add bill'}
+              </button>
+              {billsEditingId && (
+                <button
+                  onClick={resetBillsForm}
+                  style={{ fontSize: 13, padding: '8px 16px', borderRadius: 8, border: `1px solid ${C.border}`, background: 'none', color: C.textSecondary, cursor: 'pointer', fontWeight: 700 }}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
           </div>
         </AccordionSection>
 

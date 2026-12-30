@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.22 - 2026-12-30
+
+- Warranty moved from its own top-level tab into System settings, as a collapsible section
+  alongside the other settings accordions.
+- Warranty and the new Bills section can both now capture a photo straight from your phone's
+  camera (as well as choosing an existing photo or PDF, as before), and can run a best-effort
+  on-device text scan (OCR) over a photo. The scan never fills a field for you automatically -
+  it shows the raw text it read plus a "use it" button for any date or amount it thinks it
+  found, so you can check it against the original before accepting it.
+- New Bills section in System settings: a running photo record of electricity, municipal, and
+  other home bills, kept together for handing to SARS or an accountant at tax time. It only
+  stores what you capture here - it has no knowledge of tax rules or what's deductible.
+
 ## 0.13.21 - 2026-12-30
 
 - Cook planner: added a Brisket (Full Packer) profile - unwrapped smoke, wrap through the stall,

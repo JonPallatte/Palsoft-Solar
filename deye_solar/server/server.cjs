@@ -2221,6 +2221,141 @@ app.get('/api/warranty/files/:storedName', (req, res) => {
   res.sendFile(filePath);
 });
 
+// --- Bills (photographed/attached electricity, municipal etc. bills, kept together as a photo
+// paper-trail for tax time) - same storage shape and route pattern as warranty records just
+// above, including reusing WARRANTY_FILE_MIME_EXT's allowlist (identical set of accepted
+// types, no reason to duplicate it under a second name). This add-on only stores what's
+// captured here - it has no notion of SARS categories or what's deductible; "category" is a
+// neutral filing label the user picks, not a tax determination. ---
+const BILLS_FILE = '/data/bills-items.json';
+const BILLS_FILES_DIR = '/data/bills-files';
+
+function loadBillsItems() {
+  try {
+    return JSON.parse(fs.readFileSync(BILLS_FILE, 'utf8'));
+  } catch (e) {
+    return [];
+  }
+}
+function saveBillsItems(items) {
+  fs.mkdirSync(path.dirname(BILLS_FILE), { recursive: true });
+  fs.writeFileSync(BILLS_FILE, JSON.stringify(items));
+}
+
+function writeBillsFile(fileBase64, fileMime) {
+  const ext = WARRANTY_FILE_MIME_EXT[fileMime];
+  if (!ext) return { error: `Unsupported file type (${fileMime || 'unknown'}) - please upload a JPG, PNG, HEIC or PDF.` };
+  let buffer;
+  try {
+    buffer = Buffer.from(fileBase64, 'base64');
+  } catch (e) {
+    return { error: 'Could not decode the uploaded file.' };
+  }
+  if (buffer.length === 0) return { error: 'Uploaded file was empty.' };
+  const storedName = `${crypto.randomUUID()}${ext}`;
+  fs.mkdirSync(BILLS_FILES_DIR, { recursive: true });
+  fs.writeFileSync(path.join(BILLS_FILES_DIR, storedName), buffer);
+  return { storedName, fileMime, sizeBytes: buffer.length };
+}
+
+function deleteBillsFile(storedName) {
+  if (!storedName) return;
+  const safeName = path.basename(storedName); // defence in depth even though we generated it ourselves
+  try {
+    fs.unlinkSync(path.join(BILLS_FILES_DIR, safeName));
+  } catch (e) {
+    // already gone / never existed - fine
+  }
+}
+
+app.get('/api/bills/items', (req, res) => {
+  res.json(loadBillsItems());
+});
+
+// Creates a new bill record. Body: { category, vendor, amount, billDate, notes, fileBase64?,
+// fileMime?, originalFileName? }. The file is optional, same as warranty records.
+app.post('/api/bills/items', (req, res) => {
+  const { category, vendor, amount, billDate, notes, fileBase64, fileMime, originalFileName } = req.body || {};
+  if (!category || !vendor) return res.status(400).json({ error: 'category and vendor are required.' });
+
+  let fileInfo = null;
+  if (fileBase64) {
+    const result = writeBillsFile(fileBase64, fileMime);
+    if (result.error) return res.status(400).json({ error: result.error });
+    fileInfo = { storedName: result.storedName, fileMime: result.fileMime, originalFileName: originalFileName || '', sizeBytes: result.sizeBytes };
+  }
+
+  const items = loadBillsItems();
+  const item = {
+    id: crypto.randomUUID(),
+    category, // e.g. 'electricity', 'municipal', 'maintenance', 'insurance', 'other' - a filing label, not a tax category
+    vendor,
+    amount: amount || '',
+    billDate: billDate || '',
+    notes: notes || '',
+    file: fileInfo,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  items.push(item);
+  saveBillsItems(items);
+  res.json(item);
+});
+
+// Updates an existing bill's fields and/or replaces its file. Sending fileBase64 replaces (and
+// deletes) any previous file; sending removeFile: true clears the file without adding a new one.
+app.put('/api/bills/items/:id', (req, res) => {
+  const items = loadBillsItems();
+  const idx = items.findIndex((i) => i.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Bill not found.' });
+
+  const { category, vendor, amount, billDate, notes, fileBase64, fileMime, originalFileName, removeFile } = req.body || {};
+  const item = items[idx];
+  if (category !== undefined) item.category = category;
+  if (vendor !== undefined) item.vendor = vendor;
+  if (amount !== undefined) item.amount = amount;
+  if (billDate !== undefined) item.billDate = billDate;
+  if (notes !== undefined) item.notes = notes;
+
+  if (fileBase64) {
+    const result = writeBillsFile(fileBase64, fileMime);
+    if (result.error) return res.status(400).json({ error: result.error });
+    if (item.file) deleteBillsFile(item.file.storedName);
+    item.file = { storedName: result.storedName, fileMime: result.fileMime, originalFileName: originalFileName || '', sizeBytes: result.sizeBytes };
+  } else if (removeFile && item.file) {
+    deleteBillsFile(item.file.storedName);
+    item.file = null;
+  }
+
+  item.updatedAt = new Date().toISOString();
+  items[idx] = item;
+  saveBillsItems(items);
+  res.json(item);
+});
+
+app.delete('/api/bills/items/:id', (req, res) => {
+  const items = loadBillsItems();
+  const idx = items.findIndex((i) => i.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Bill not found.' });
+  if (items[idx].file) deleteBillsFile(items[idx].file.storedName);
+  items.splice(idx, 1);
+  saveBillsItems(items);
+  res.json({ ok: true });
+});
+
+// Serves a stored bill file for viewing/download. storedName is a UUID we generated, not user
+// input used directly - but path.basename() guards it regardless.
+app.get('/api/bills/files/:storedName', (req, res) => {
+  const safeName = path.basename(req.params.storedName);
+  const items = loadBillsItems();
+  const owning = items.find((i) => i.file && i.file.storedName === safeName);
+  if (!owning) return res.status(404).json({ error: 'File not found.' });
+  const filePath = path.join(BILLS_FILES_DIR, safeName);
+  if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found on disk.' });
+  res.setHeader('Content-Type', owning.file.fileMime || 'application/octet-stream');
+  res.sendFile(filePath);
+});
+
 // --- Automatic daily capture (PV by string, generation total, battery charge/discharge) ---
 // "energy today" entities reset to ~0 at local midnight and climb through the day. By polling
 // periodically and watching for that reset, we can log each day's real final totals with no

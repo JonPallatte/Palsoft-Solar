@@ -1,6 +1,6 @@
 {
   "name": "deye-solar",
-  "version": "0.13.21",
+  "version": "0.13.22",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,10 +9,11 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "lucide-react": "^0.383.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "recharts": "^2.10.0",
-    "lucide-react": "^0.383.0",
+    "tesseract.js": "^7.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
