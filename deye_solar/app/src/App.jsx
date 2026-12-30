@@ -482,6 +482,11 @@ const COOK_PROFILES = {
     targetInternalC: 54, targetInternalF: 130,
     safetyNoteC: 63, safetyNoteF: 145,
     safetyText: 'USDA safe minimum for whole-muscle beef is 63C/145F + 3 min rest. Many prefer it rarer - that is a personal doneness choice, not a food-safety requirement, since whole-muscle cuts (unlike mince) carry contamination risk mainly on the surface, which searing addresses.',
+    rub: {
+      name: 'Simple steakhouse rub',
+      ingredients: ['2 tsp coarse salt', '2 tsp cracked black pepper', '1 tsp granulated garlic', '1/2 tsp onion powder (optional)'],
+      method: 'Pat the fillet dry, coat lightly on all sides, and apply just before it goes on the grill - tenderloin is lean and mild, so a heavy cure or long sit isn\u2019t needed the way it is on a fatty cut.',
+    },
   },
   ribs: {
     label: 'BBQ Ribs (Pork)',
@@ -494,6 +499,11 @@ const COOK_PROFILES = {
     targetInternalC: 93, targetInternalF: 200,
     safetyNoteC: 63, safetyNoteF: 145,
     safetyText: 'Ribs are food-safe well below this - the higher target here is purely for fall-off-the-bone texture, not safety.',
+    rub: {
+      name: 'Sweet & smoky rib rub',
+      ingredients: ['1/4 cup brown sugar', '2 tbsp paprika', '1 tbsp chili powder', '1 tbsp garlic powder', '1 tbsp onion powder', '2 tsp coarse salt', '1 tsp black pepper', '1/4-1/2 tsp cayenne (optional, to taste)'],
+      method: 'Peel off the membrane on the bone side first (bitter and chewy otherwise), then coat both sides generously and press in. Works straight away, but 1-2 hours in the fridge first lets it tack into more of a crust.',
+    },
   },
   fish: {
     label: 'Fish (whole or fillet)',
@@ -504,6 +514,11 @@ const COOK_PROFILES = {
     targetInternalC: 63, targetInternalF: 145,
     safetyNoteC: 63, safetyNoteF: 145,
     safetyText: 'USDA safe minimum for fish is 63C/145F - this also happens to be the ideal doneness point, unlike beef.',
+    rub: {
+      name: 'Light lemon-herb seasoning',
+      ingredients: ['1 tsp salt', '1/2 tsp black pepper', '1 tsp dried dill (or fresh, chopped)', 'A few lemon slices', 'Light drizzle of olive oil'],
+      method: 'Oil the flesh first so the seasoning sticks, season lightly (fish needs far less salt than red meat), and lay lemon slices on top or inside the cavity for a whole fish. Apply right before it goes on - fish doesn\u2019t benefit from sitting in a cure.',
+    },
   },
   whole_chicken: {
     label: 'Whole Chicken',
@@ -515,6 +530,28 @@ const COOK_PROFILES = {
     targetInternalC: 74, targetInternalF: 165,
     safetyNoteC: 74, safetyNoteF: 165,
     safetyText: 'USDA safe minimum for poultry is 74C/165F in the thickest part of both breast and thigh - unlike beef, there is no safe "rarer" option here.',
+    rub: {
+      name: 'Crispy-skin poultry rub',
+      ingredients: ['1 tbsp coarse salt (dry-brine)', '1 tbsp paprika', '1 tsp garlic powder', '1 tsp onion powder', '1/2 tsp black pepper', '1/2 tsp brown sugar (optional, for extra colour)'],
+      method: 'Dry-brine first: salt the skin all over and leave uncovered in the fridge for 12-24 hours - this pulls moisture out of the skin so it crisps rather than steams. Pat fully dry, then add the rest of the rub under and over the skin right before it goes on the smoker.',
+    },
+  },
+  brisket: {
+    label: 'Brisket (Full Packer)',
+    mode: 'Low & slow smoke, wrap through the stall, long rest',
+    stages: [
+      { label: 'Smoke, unwrapped', tempC: 121, tempF: 250, durationMin: 480, note: 'Fat side per your airflow (usually up). Spritz with water or diluted apple cider vinegar every hour or two after the first 3 hours. For a genuinely massive packer (14-16+ lb), budget closer to 10-14 hours total smoke+wrap time, not the 8h shown here - go by internal temp and the stall, never the clock.' },
+      { label: 'Wrap through the stall', tempC: 121, tempF: 250, durationMin: 180, note: 'Once internal hits ~71C/160F and stalls (a long plateau is normal - that\u2019s evaporative cooling, not a problem), wrap tightly in butcher paper (or foil for faster, slightly softer bark) to push through it.' },
+      { label: 'Rest (non-negotiable)', tempC: null, tempF: null, durationMin: 90, note: 'Rest wrapped in a dry cooler, or an oven left off/on its lowest "warm" setting, for at least 1 hour and ideally 2-4 on a brisket this size. Slicing early loses most of the juice you just spent half a day rendering.' },
+    ],
+    targetInternalC: 96, targetInternalF: 203,
+    safetyNoteC: 63, safetyNoteF: 145,
+    safetyText: 'Brisket is food-safe well below this target - like ribs, the high internal temp here is entirely about rendering collagen and connective tissue for texture ("probes like butter"), not food safety. Total time scales with the size and thickness of the specific brisket far more than with weight alone, so treat the schedule above as a planning estimate (roughly 1-1.5 hr/lb at this pit temperature) and finish by probe-tenderness in the thickest part of the flat, not by the clock.',
+    rub: {
+      name: 'Texas-style brisket rub (coarse salt & pepper)',
+      ingredients: ['1/4 cup coarse kosher salt', '1/4 cup coarse-ground black pepper', '2 tbsp garlic powder (optional)', '1 tbsp onion powder (optional)'],
+      method: 'Trim the fat cap to roughly 1/4 inch and remove any hard fat or silver skin first. Apply the rub generously and evenly on all sides, pressing it in - classic Texas style is just salt and pepper in equal parts, with garlic/onion powder as the common optional extras. For the best bark, season and leave uncovered in the fridge overnight; at minimum, rub it at least an hour before it goes on the smoker.',
+    },
   },
 };
 
@@ -7024,6 +7061,18 @@ export default function PowerDashboard() {
                   <div style={{ fontSize: 14, fontWeight: 700, color: C.textPrimary, fontFamily: "'JetBrains Mono', monospace" }}>{cookProfile.targetInternalC}C / {cookProfile.targetInternalF}F</div>
                 </div>
               </div>
+
+              {cookProfile.rub && (
+                <div style={{ background: C.amberTint, borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: C.textPrimary, marginBottom: 6 }}>Seasoning - {cookProfile.rub.name}</div>
+                  <ul style={{ margin: '0 0 8px', paddingLeft: 18, fontSize: 12, color: C.textSecondary, lineHeight: 1.6 }}>
+                    {cookProfile.rub.ingredients.map((ing, ri) => (
+                      <li key={ri}>{ing}</li>
+                    ))}
+                  </ul>
+                  <div style={{ fontSize: 12, color: C.textFaint, lineHeight: 1.5 }}>{cookProfile.rub.method}</div>
+                </div>
+              )}
 
               {cookSchedule.map((stage, i) => (
                 <div key={i} style={{ display: 'flex', gap: 12, padding: '12px 0', borderTop: i === 0 ? 'none' : `1px solid ${C.border}` }}>

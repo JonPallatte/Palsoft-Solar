@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.21 - 2026-12-30
+
+- Cook planner: added a Brisket (Full Packer) profile - unwrapped smoke, wrap through the stall,
+  then a long rest, sized for a genuinely large packer brisket rather than a quick cook.
+- Cook planner: every profile (Beef Fillet, Ribs, Fish, Whole Chicken, and the new Brisket) now
+  includes a seasoning/rub recipe - ingredients and method - shown above the cook schedule.
+
 ## 0.13.20 - 2026-12-29
 
 - Link2 connection: battery charge/discharge energy and grid import/export energy are now read

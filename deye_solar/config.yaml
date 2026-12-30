@@ -1,5 +1,5 @@
 name: "Deye Solar"
-version: "0.13.20"
+version: "0.13.21"
 slug: "deye_solar"
 description: "Dashboard and automation layer for Deye, Sunsynk, or LuxPower hybrid inverters - connects directly to the dongle over WiFi (no separate HA integration required), with a brand switcher and three selectable UI looks (Instrument Panel, Power Flow, Daylight) - a separate add-on alongside the existing LuxPower-based Solar/Power Dashboard install, not a replacement for it"
 url: "https://github.com/JonPallatte/Palsoft-Solar"
